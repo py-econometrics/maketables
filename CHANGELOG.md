@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `update_tex()` duplicated the whole file when the table to replace was the last thing in it, as in a file written by `save(type="tex")` (no newline after `\end{table}`): the new table was written followed by a full copy of the original file, old table included. It also removed the newline after a replaced table. The replacement now ends exactly at `\end{table}` and leaves the following text untouched
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
 
