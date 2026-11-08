@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
+- Word output wrote invalid table XML: each border pass appended another `w:tcBorders` to a cell (up to four per cell, where the schema allows one), and `w:keepNext`/`w:keepLines`, the border edges and `w:tblCellMar` were out of schema order. How Word and LibreOffice resolve duplicates is not defined. Each cell now has a single `w:tcBorders` whose edges are overwritten in the same order as before, so the intended rules are unchanged, and all elements follow the schema order
 
 ## [0.2.0] - 2026-10-19
 
