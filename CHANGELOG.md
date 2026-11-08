@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
+- The default `ETable` significance note printed as "* p ¡ 0.1" in LaTeX documents that use pdflatex's default OT1 font encoding, where a text-mode `<` is an inverted exclamation mark. The LaTeX output of the generated note now uses `$<$`; notes passed by the user and the other output formats are unchanged
 
 ## [0.2.0] - 2026-10-19
 
