@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
+- Multi-level column headers merged equal neighbouring labels across a boundary of a higher level, e.g. `model_heads=[["US", "US", "UK", "UK"], ["OLS", "IV", "IV", "OLS"]]` drew one "IV" spanning the US/UK split. All four renderers (LaTeX, Typst, HTML, DOCX) now compute spanners with one helper that only merges columns whose labels agree at that level and every level above it
 
 ## [0.2.0] - 2026-10-19
 
