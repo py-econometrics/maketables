@@ -659,26 +659,15 @@ def _get_attr(model: Any, spec: Any) -> Any:
 
 
 def _pyfixest_fvalue(model: Any) -> Any:
-    """Return pyfixest's joint Wald F statistic when it is the regression F.
-
-    feols fits run ``wald_test()`` on all coefficients (pyfixest >= 0.50). That
-    joint test includes the intercept, so it only matches the usual regression
-    F (all slopes zero) when the model has no intercept, e.g. with fixed
-    effects. A later ``wald_test(R=...)`` overwrites the result, which the
-    restriction count detects.
-    """
-    wald = getattr(model, "wald", None)  # pyfixest >= 0.70
-    if wald is not None:
-        fstat, n_restrictions = wald.f_statistic, wald.df1
-    else:
-        fstat = getattr(model, "_f_statistic", None)
-        n_restrictions = getattr(model, "_dfn", None)
-    if fstat is None:
+    """Test the fitted slopes jointly against zero using the fit's covariance."""
+    beta = model.coef()
+    covariance = getattr(model, "_vcov", None)
+    if "Intercept" in beta.index or beta.empty or covariance is None:
         return None
-    coefnames = list(model.coef().index)
-    if "Intercept" in coefnames or n_restrictions != len(coefnames):
+    try:
+        return float(beta @ np.linalg.solve(covariance, beta) / len(beta))
+    except np.linalg.LinAlgError:
         return None
-    return fstat
 
 
 class PyFixestExtractor:

@@ -651,22 +651,20 @@ class TestPyFixestExtractor:
         # pyfixest's F also tests Intercept = 0, unlike the usual regression F.
         assert PyFixestExtractor().stat(fitted_model, "fvalue") is None
 
-    def test_fvalue_not_reported_for_other_wald_tests(self, simple_df):
+    def test_fvalue_survives_custom_wald_tests(self, simple_df):
         import pyfixest as pf
 
         fit = pf.feols("x ~ C(group) - 1", data=simple_df)
-        assert PyFixestExtractor().stat(fit, "fvalue") is not None
-        fit.wald_test(R=np.array([[1.0, -1.0]]), distribution="chi2")
-        assert PyFixestExtractor().stat(fit, "fvalue") is None
-
-    def test_fvalue_reads_wald_result(self):
-        class Fit:
-            wald = types.SimpleNamespace(f_statistic=4.0, df1=1)
-
-            def coef(self):
-                return pd.Series([1.0], index=["x"])
-
-        assert PyFixestExtractor().stat(Fit(), "fvalue") == 4.0
+        extractor = PyFixestExtractor()
+        original = extractor.stat(fit, "fvalue")
+        assert original > 0
+        for restriction in (np.array([[1.0, -1.0]]), np.eye(2)):
+            fit.wald_test(
+                R=restriction,
+                q=restriction @ fit.coef().to_numpy(),
+                distribution="chi2",
+            )
+            assert extractor.stat(fit, "fvalue") == pytest.approx(original)
 
     @pytest.mark.parametrize(
         "key",
