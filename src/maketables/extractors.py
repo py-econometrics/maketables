@@ -661,7 +661,9 @@ def _get_attr(model: Any, spec: Any) -> Any:
 def _pyfixest_fvalue(model: Any) -> Any:
     """Test the fitted slopes jointly against zero using the fit's covariance."""
     beta = model.coef()
-    covariance = getattr(model, "_vcov", None)
+    covariance = getattr(getattr(model, "variance_covariance", None), "vcov", None)
+    if covariance is None:
+        covariance = getattr(model, "_vcov", None)
     if "Intercept" in beta.index or beta.empty or covariance is None:
         return None
     try:

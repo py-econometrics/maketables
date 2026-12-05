@@ -151,7 +151,7 @@ def fitted_model_fe(simple_df):
     df = simple_df.copy()
     df["y"] = 2 * df["x"] + rng.standard_normal(len(df)) * 0.1
 
-    # Model with group fixed effects
+    df["group"] = df["group"].astype("category")
     return pf.feols("y ~ x | group", data=df)
 
 

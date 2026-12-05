@@ -630,9 +630,9 @@ class TestPyFixestExtractor:
         assert PyFixestExtractor().stat(types.SimpleNamespace(), "adj_r2") is None
 
     def test_fvalue_with_fixed_effects(self, fitted_model_fe):
-        # Without an intercept, pyfixest's joint Wald F tests the slopes.
+        # For one slope, its squared t statistic equals the regression F.
         assert PyFixestExtractor().stat(fitted_model_fe, "fvalue") == pytest.approx(
-            fitted_model_fe._f_statistic
+            (fitted_model_fe.coef().iloc[0] / fitted_model_fe.se().iloc[0]) ** 2
         )
 
     def test_fvalue_matches_statsmodels_regression_f(self, simple_df):
