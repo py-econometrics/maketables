@@ -1190,9 +1190,8 @@ class LinearmodelsExtractor:
         # F-stat (when available)
         "fvalue": lambda m: getattr(getattr(m, "f_statistic", None), "stat", None),
         "f_pvalue": lambda m: getattr(getattr(m, "f_statistic", None), "pval", None),
-        # RMSE = sqrt(resid_ss / nobs), as for pyfixest. Not sqrt(s2): s2 is the
-        # covariance estimator's residual variance, whose degrees-of-freedom
-        # correction depends on cov_type and debiased.
+        # resid_ss uses the fitted model's weights. The covariance estimator's
+        # s2 also applies a degrees-of-freedom correction.
         "rmse": lambda m: (
             getattr(m, "root_mean_squared_error", None)
             if hasattr(m, "root_mean_squared_error")
