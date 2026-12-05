@@ -201,3 +201,18 @@ def test_model_stat_rows_use_one_format_per_row():
         ["1,234.500", "12.000"],
         ["5", "10"],
     ]
+
+
+def test_fractional_degrees_of_freedom_and_mixed_numeric_types():
+    models = [
+        _StatsResult({"df_model": 2.5, "rmse": 1, "plugin": 1}),
+        _StatsResult({"df_model": 3, "rmse": 1.0, "plugin": 2.5}),
+    ]
+    stats = mt.ETable(models, model_stats=["df_model", "rmse", "plugin"]).df.loc[
+        "stats"
+    ]
+    assert stats.to_numpy().tolist() == [
+        ["2.500", "3.000"],
+        ["1.000", "1.000"],
+        ["1.000", "2.500"],
+    ]

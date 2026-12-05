@@ -182,10 +182,7 @@ class ETable(MTable):
         "rmse": "RMSE",
         "fstat_1st": "First-stage F",
     }
-    # Stat key -> format spec. Every cell in a stat row uses the same spec, so
-    # the row has one number of decimals. Keys not listed use
-    # DEFAULT_STAT_FMT_INT for integer values and DEFAULT_STAT_FMT_FLOAT
-    # otherwise.
+    # Count-like rows use integer precision unless a model reports a fraction.
     DEFAULT_STAT_FMT: ClassVar[dict[str, str]] = {
         "N": ",.0f",
         "n_clusters": ",.0f",
@@ -510,22 +507,36 @@ class ETable(MTable):
             return f"by: {clustervar}"
         return vcov.get("vcov_type") or "-"
 
-    def _extract_stat(self, model: Any, key: str) -> str:
-        # format uniformly
+    def _stat_row(self, models: list[Any], key: str) -> list[str]:
         if key == "se_type":
-            return self._extract_se_type(model)
-        raw = self._get_extractor(model).stat(model, key)
-        if raw is None:
-            return "-"
-        if isinstance(raw, (int, np.integer)):
-            spec = self.DEFAULT_STAT_FMT.get(key, self.DEFAULT_STAT_FMT_INT)
-            return f"{raw:{spec}}"
-        if isinstance(raw, (float, np.floating)):
-            if math.isnan(raw):
-                return "-"
-            spec = self.DEFAULT_STAT_FMT.get(key, self.DEFAULT_STAT_FMT_FLOAT)
-            return f"{float(raw):{spec}}"
-        return str(raw)
+            return [self._extract_se_type(model) for model in models]
+        values = [self._get_extractor(model).stat(model, key) for model in models]
+        numbers = (int, float, np.integer, np.floating)
+        floats = [
+            v
+            for v in values
+            if isinstance(v, (float, np.floating)) and not math.isnan(v)
+        ]
+        spec = self.DEFAULT_STAT_FMT.get(key)
+        if spec == ",.0f" and any(not float(v).is_integer() for v in floats):
+            spec = self.DEFAULT_STAT_FMT_FLOAT
+        if spec is None:
+            spec = (
+                self.DEFAULT_STAT_FMT_FLOAT
+                if floats or key in self.DEFAULT_STAT_LABELS
+                else self.DEFAULT_STAT_FMT_INT
+            )
+        cells = []
+        for value in values:
+            if value is None or (
+                isinstance(value, (float, np.floating)) and math.isnan(value)
+            ):
+                cells.append("-")
+            elif isinstance(value, numbers):
+                cells.append(format(value, spec))
+            else:
+                cells.append(str(value))
+        return cells
 
     def _collect_labels_from_models(self, models: list[Any]) -> dict[str, str]:
         """
@@ -753,9 +764,7 @@ class ETable(MTable):
             # Fall back to ETable's canonical defaults
             return self.DEFAULT_STAT_LABELS.get(k, k)
 
-        rows = {
-            label_of(k): [self._extract_stat(m, k) for m in models] for k in stat_keys
-        }
+        rows = {label_of(k): self._stat_row(models, k) for k in stat_keys}
         builtin_df = (
             pd.DataFrame.from_dict(rows, orient="index") if rows else pd.DataFrame()
         )
