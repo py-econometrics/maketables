@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- RMSE for linearmodels models was `sqrt(s2)`, the covariance estimator's residual variance, so it changed with `cov_type` and `debiased` (e.g. 0.922 unadjusted vs 0.842 clustered for the same `PanelOLS` fit). It is now `sqrt(resid_ss / nobs)`, the same definition as for pyfixest models
+- RMSE for linearmodels models was `sqrt(s2)`, the covariance estimator's residual variance, so it changed with `cov_type` and `debiased` (e.g. 0.922 unadjusted vs 0.842 clustered for the same `PanelOLS` fit). It is now `sqrt(resid_ss / nobs)`, which agrees with pyfixest for unweighted fits. For weighted PanelOLS fits, linearmodels normalizes the weights to have mean one
 
 ## [0.2.0] - 2026-10-19
 

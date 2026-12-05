@@ -521,10 +521,23 @@ class TestLinearmodelsExtractor:
         )
         rmse = LinearmodelsExtractor().stat(res, "rmse")
         assert rmse == pytest.approx(np.sqrt(np.mean(res.resids**2)))
-        # Same model, same definition as the pyfixest extractor
+        # The unweighted fit agrees with the pyfixest extractor.
         assert rmse == pytest.approx(
             PyFixestExtractor().stat(fitted_model_fe_panel, "rmse")
         )
+
+    def test_weighted_panel_rmse(self, panel_df):
+        from linearmodels import PanelOLS
+
+        weights = np.arange(1, len(panel_df) + 1)
+        for scale in (1, 10):
+            fit = PanelOLS.from_formula(
+                "y ~ x1 + x2 + EntityEffects",
+                panel_df,
+                weights=pd.Series(weights * scale, index=panel_df.index),
+            ).fit()
+            expected = np.sqrt(np.average(fit.resids**2, weights=weights))
+            assert LinearmodelsExtractor().stat(fit, "rmse") == pytest.approx(expected)
 
     @pytest.mark.parametrize(
         "fixture", ["linearmodels_iv2sls", "linearmodels_absorbingls"]
