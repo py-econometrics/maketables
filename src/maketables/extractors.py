@@ -658,6 +658,20 @@ def _get_attr(model: Any, spec: Any) -> Any:
 # ---------- Built-in extractors ----------
 
 
+def _pyfixest_fvalue(model: Any) -> Any:
+    """Test the fitted slopes jointly against zero using the fit's covariance."""
+    beta = model.coef()
+    covariance = getattr(getattr(model, "variance_covariance", None), "vcov", None)
+    if covariance is None:
+        covariance = getattr(model, "_vcov", None)
+    if "Intercept" in beta.index or beta.empty or covariance is None:
+        return None
+    try:
+        return float(beta @ np.linalg.solve(covariance, beta) / len(beta))
+    except np.linalg.LinAlgError:
+        return None
+
+
 class PyFixestExtractor:
     """
     Extractor for pyfixest models (Feols, Fepois, Feiv).
@@ -733,7 +747,7 @@ class PyFixestExtractor:
         "r2_within": "_r2_within",
         "adj_r2_within": "_adj_r2_within",
         "rmse": "_rmse",
-        "fvalue": "_F_stat",
+        "fvalue": _pyfixest_fvalue,
         "f_statistic": "_f_stat_1st_stage",
         # pyfixest may return a sequence; take the first element
         "deviance": lambda m: _first_if_sequence(getattr(m, "deviance", None)),

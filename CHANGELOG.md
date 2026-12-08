@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- For pyfixest fits without an intercept, including fixed-effects fits, `fvalue` now reports the joint F statistic for all fitted coefficients equal to zero. Later custom Wald tests leave this value unchanged.
+
 ## [0.2.0] - 2026-10-19
 
 ### Fixed
