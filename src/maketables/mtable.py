@@ -1523,14 +1523,16 @@ class MTable:
             # out the closing \end{minipage}. Escape every % not already preceded
             # by an odd run of backslashes (\% stays as is; \\% is a line break
             # followed by %, so it becomes \\\%).
-            notes_tex = re.sub(r"(?<!\\)((?:\\\\)*)%", r"\1\\%", self.notes)
+            notes_tex = re.sub(r"(?<!\\)((?:\\\\)*)%", r"\1\\%", self.notes).replace(
+                "\n", r"\\"
+            )
             latex_res = (
                 "\\begin{threeparttable}\n"
                 + latex_res
                 + "\n\\noindent\\begin{minipage}{\\linewidth}\\smallskip"
                 + notes_intro
                 + "\n"
-                + notes_tex.replace("\n", r"\\")
+                + notes_tex
                 + "\\end{minipage}\n"
                 + "\n\\end{threeparttable}"
             )
