@@ -1519,13 +1519,20 @@ class MTable:
         # Wrap threeparttable
         if self.notes is not None:
             notes_intro = str(s.get("notes_intro", r"\footnotesize"))
+            # The notes are emitted on one line, so an unescaped % would comment
+            # out the closing \end{minipage}. Escape every % not already preceded
+            # by an odd run of backslashes (\% stays as is; \\% is a line break
+            # followed by %, so it becomes \\\%).
+            notes_tex = re.sub(r"(?<!\\)((?:\\\\)*)%", r"\1\\%", self.notes).replace(
+                "\n", r"\\"
+            )
             latex_res = (
                 "\\begin{threeparttable}\n"
                 + latex_res
                 + "\n\\noindent\\begin{minipage}{\\linewidth}\\smallskip"
                 + notes_intro
                 + "\n"
-                + self.notes.replace("\n", r"\\")
+                + notes_tex
                 + "\\end{minipage}\n"
                 + "\n\\end{threeparttable}"
             )
@@ -1855,9 +1862,6 @@ class MTable:
             # Wrap table in figure() context with caption and label
             # Syntax: #figure([content]{caption_line}){label_line}
             typst_table = f"#figure([\n{typst_table}\n]{caption_line}){label_line}"
-
-        # Apply symbol translation
-        typst_table = self._translate_symbols(typst_table, "typst")
 
         # Apply symbol translation
         return self._translate_symbols(typst_table, "typst")
