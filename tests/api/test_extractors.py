@@ -524,14 +524,33 @@ class TestLinearmodelsExtractor:
             res.f_statistic.stat
         )
 
-    def test_iv_fvalue_unchanged(self, linearmodels_iv2sls):
+    @pytest.mark.parametrize("cov_type", ["robust", "clustered"])
+    def test_panel_chi_square_is_not_an_f(self, panel_df, cov_type):
+        from linearmodels import PanelOLS
+
+        from maketables import ETable
+
+        res = PanelOLS.from_formula("y ~ x1 + x2 + EntityEffects", panel_df).fit(
+            cov_type=cov_type, debiased=False
+        )
+        assert res.f_statistic_robust.dist_name == "chi2(2)"
         e = LinearmodelsExtractor()
-        assert e.stat(linearmodels_iv2sls, "fvalue") == pytest.approx(
-            linearmodels_iv2sls.f_statistic.stat
-        )
-        assert e.stat(linearmodels_iv2sls, "f_pvalue") == pytest.approx(
-            linearmodels_iv2sls.f_statistic.pval
-        )
+        assert e.stat(res, "fvalue") is None
+        assert e.stat(res, "f_pvalue") is None
+
+        tex = ETable([res], model_stats=["fvalue", "f_pvalue"]).make("tex")
+        assert "F statistic & -" in tex
+        assert "F p-value & -" in tex
+
+    def test_iv_fvalue_uses_only_f_tests(self, linearmodels_iv2sls):
+        e = LinearmodelsExtractor()
+        assert linearmodels_iv2sls.f_statistic.dist_name.startswith("chi2(")
+        assert e.stat(linearmodels_iv2sls, "fvalue") is None
+        assert e.stat(linearmodels_iv2sls, "f_pvalue") is None
+        res = linearmodels_iv2sls.model.fit(debiased=True)
+        assert res.f_statistic.dist_name.startswith("F(")
+        assert e.stat(res, "fvalue") == pytest.approx(res.f_statistic.stat)
+        assert e.stat(res, "f_pvalue") == pytest.approx(res.f_statistic.pval)
 
     def test_rmse_branches(self):
         e = LinearmodelsExtractor()

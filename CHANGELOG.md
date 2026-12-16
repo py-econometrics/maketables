@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- The F statistic for linearmodels panel models (`PanelOLS`, `PooledOLS`, ...) was the classical, homoskedastic `f_statistic` even when the table showed robust, clustered or Driscoll-Kraay standard errors. It now uses `f_statistic_robust` unless the covariance is unadjusted, matching linearmodels IV results and statsmodels, whose F already follows the covariance type
+- The F statistic for linearmodels panel fits now uses the reported covariance estimator. Panel and IV fits leave both F rows empty when the corresponding Wald test uses a chi-square distribution.
+- LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 
 ## [0.2.0] - 2026-10-19
 

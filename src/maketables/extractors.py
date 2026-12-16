@@ -1005,12 +1005,15 @@ def _linearmodels_f_test(model: Any) -> Any:
     Panel results expose both ``f_statistic`` (classical, valid only under
     homoskedasticity) and ``f_statistic_robust`` (Wald test with the model's
     covariance). IV results only expose ``f_statistic``, which already uses the
-    model's covariance.
+    model's covariance. Without debiasing, a Wald test can have a chi-square
+    reference distribution. Neither its value nor its p-value belongs in an F row.
     """
-    robust = getattr(model, "f_statistic_robust", None)
-    if robust is not None and _linearmodels_cov_type(model) != "Unadjusted":
-        return robust
-    return getattr(model, "f_statistic", None)
+    test = None
+    if _linearmodels_cov_type(model) != "Unadjusted":
+        test = getattr(model, "f_statistic_robust", None)
+    if test is None:
+        test = getattr(model, "f_statistic", None)
+    return test if getattr(test, "dist_name", "").startswith("F(") else None
 
 
 class LinearmodelsExtractor:
