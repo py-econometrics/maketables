@@ -8,7 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `coef_fmt` tokens are matched as whole words: letters inside literal text are no longer replaced by statistics (e.g. `"(joint t:.2f)"` rendered `(join10.531 10.53)`, and `"best"` became `Coefficientest-stats` in the note)
+- A format specifier now ends where it stops being valid, so a following literal such as `}`, `>` or `;` is kept and the requested precision applies (e.g. `"{se:.5f}"` rendered `{0.1`, with the brace dropped and default precision used)
 - `coef_fmt` tokens were recognized only if the first model's coefficient table had them, so mixing packages printed the format text itself (e.g. `[ci90l:.3f, ci90u:.3f]` with a pyfixest model first, `[ci90l, ci90u]` for the pyfixest column otherwise). Tokens from any model are now recognized, and models without that column show `-`
+- LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 
 ## [0.2.0] - 2026-10-19
 
