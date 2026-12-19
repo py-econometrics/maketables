@@ -16,6 +16,7 @@ All layers run against the ``sample_table`` fixture family from conftest.py
 formatted, merged-header and wide tables.
 """
 
+import re
 import shutil
 import subprocess
 
@@ -45,6 +46,15 @@ TEX_PREAMBLE = (
     "\\begin{document}\n"
 )
 TEX_POSTAMBLE = "\n\\end{document}\n"
+
+CI_COEF_FMT = "b:.3f (se:.3f) [ci95l:.3f, ci95u:.3f]"
+
+
+def latex_notes(tex: str) -> str:
+    """Return the notes text inside the threeparttable notes minipage."""
+    match = re.search(r"\\footnotesize\n(.*)\\end\{minipage\}", tex, re.DOTALL)
+    assert match is not None, tex
+    return match.group(1)
 
 
 def docx_table_text(document) -> list[list[list[str]]]:
@@ -129,6 +139,83 @@ class TestLatexOutput:
         result = compile_pdflatex(sample_table, tmp_path, check=False)
         assert result.returncode == 0, result.stdout[-2000:]
         assert (tmp_path / "out.pdf").stat().st_size > 0
+
+    def test_ci_note_percent_escaped(self, fitted_model):
+        """The default note's "95% CI" labels must not start a TeX comment."""
+        table = mt.ETable([fitted_model], coef_fmt=CI_COEF_FMT)
+        notes_tex = latex_notes(table.make(type="tex"))
+        assert r"[95\% CI Lower, 95\% CI Upper]" in notes_tex
+        assert re.search(r"(?<!\\)%", notes_tex) is None
+        # Escaping happens at TeX emission; other formats keep the plain label.
+        assert "95% CI Lower" in table.notes
+
+    @pytest.mark.parametrize(
+        ("notes", "expected"),
+        [
+            ("50% share", r"50\% share"),
+            (r"already escaped 10\%", r"already escaped 10\%"),
+            ("line one\n%line two", r"line one\\\%line two"),
+        ],
+    )
+    def test_notes_percent_escaped(self, notes, expected):
+        table = mt.MTable(pd.DataFrame({"a": [1]}), notes=notes)
+        assert latex_notes(table.make(type="tex")) == expected
+
+    @needs_pdflatex
+    def test_ci_note_compiles(self, fitted_model, tmp_path):
+        table = mt.ETable([fitted_model], coef_fmt=CI_COEF_FMT)
+        result = compile_pdflatex(table, tmp_path, check=False)
+        assert result.returncode == 0, result.stdout[-2000:]
+
+    # A line starting with "[" after a line break: LaTeX reads "\\ [...]" as
+    # the optional spacing argument of \\ (it skips spaces to find "[").
+    BRACKET_AFTER_BREAK = re.compile(r"\\\\\s*\[")
+
+    @pytest.mark.parametrize(
+        "coef_fmt",
+        ["b:.3f \n [t:.2f]", "b:.3f\n[t:.2f]", "b:.3f \n (se:.3f) \n [t:.2f]"],
+    )
+    def test_coef_fmt_bracket_line(self, fitted_model, coef_fmt):
+        """A coef_fmt line starting with '[' is not emitted as \\[...]."""
+        tex = mt.ETable([fitted_model], coef_fmt=coef_fmt).make(type="tex")
+        assert "\\makecell" in tex
+        assert not self.BRACKET_AFTER_BREAK.search(tex)
+        # No space after {}: it would be typeset and push the line off-centre.
+        assert "\\\\{}[" in tex
+
+    @pytest.mark.parametrize(
+        "where", ["cell", "row label", "column label", "row group", "notes"]
+    )
+    def test_bracket_line_in_mtable(self, where):
+        """Every place a newline becomes \\ guards a following '['."""
+        cell = "1.0\n[2.0]" if where == "cell" else "1.0"
+        row = "x\n[y]" if where == "row label" else "x"
+        col = "a\n[b]" if where == "column label" else "a"
+        group = "g\n[h]" if where == "row group" else "g"
+        notes = "95% CI\n[second]" if where == "notes" else ""
+        index = pd.MultiIndex.from_tuples([(group, row)])
+        table = mt.MTable(
+            pd.DataFrame({col: [cell]}, index=index), notes=notes, rgroup_display=True
+        )
+        tex = table.make(type="tex", tex_style={"group_header_format": "%s"})
+        bracketed = {
+            "cell": "[2.0]",
+            "row label": "[y]",
+            "column label": "[b]",
+            "row group": "[h]",
+            "notes": r"95\% CI\\{}[second]",
+        }
+        assert bracketed[where] in tex
+        assert not self.BRACKET_AFTER_BREAK.search(tex)
+
+    @needs_pdflatex
+    def test_coef_fmt_bracket_line_compiles(self, fitted_model, tmp_path):
+        """The bracketed second line typesets instead of failing to compile."""
+        table = mt.ETable([fitted_model], coef_fmt="b:.3f \n [t:.2f]")
+        result = compile_pdflatex(table, tmp_path, check=False)
+        assert result.returncode == 0, result.stdout[-2000:]
+        tstat = f"[{fitted_model.tstat().iloc[0]:.2f}]"
+        assert tstat in pdf_text(tmp_path / "out.pdf")
 
 
 class TestLatexPdfOutput:
