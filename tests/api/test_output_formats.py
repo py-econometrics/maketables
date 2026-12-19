@@ -70,11 +70,14 @@ def docx_paragraph_text(document) -> list[str]:
     return [p.text for p in document.paragraphs if p.text.strip()]
 
 
-def pdf_text(pdf_path) -> str:
+def pdf_text(pdf_path, *, x_tolerance_ratio=None) -> str:
     import pdfplumber
 
     with pdfplumber.open(pdf_path) as pdf:
-        return "\n".join(page.extract_text() or "" for page in pdf.pages)
+        return "\n".join(
+            page.extract_text(x_tolerance_ratio=x_tolerance_ratio) or ""
+            for page in pdf.pages
+        )
 
 
 def compile_typst(table, tmp_path, *, check):
@@ -294,8 +297,20 @@ def _table(part, text):
     return mt.ETable([_Result()], model_stats=["N"], **kwargs)
 
 
-def _squash(s):
-    return "".join(s.split())
+def _normalize_whitespace(text):
+    return " ".join(text.split())
+
+
+def test_whitespace_preserves_word_boundaries():
+    expected = "Support rose by 50% after treatment."
+    assert _normalize_whitespace("Support  rose by 50%\nafter treatment.") == expected
+    assert _normalize_whitespace("Supportrose by 50% after treatment.") != expected
+
+
+def _assert_pdf_text(path, text):
+    # The default 3-point gap misses spaces in small LaTeX notes.
+    actual = pdf_text(path, x_tolerance_ratio=0.25)
+    assert _normalize_whitespace(text) in _normalize_whitespace(actual)
 
 
 LATEX_UNESCAPED = {
@@ -342,7 +357,7 @@ def test_latex_pdf_shows_text(part, key, tmp_path):
     text = STRINGS[key]
     result = compile_pdflatex(_table(part, text), tmp_path, check=False)
     assert result.returncode == 0, result.stdout[-1500:]
-    assert _squash(text) in _squash(pdf_text(tmp_path / "out.pdf"))
+    _assert_pdf_text(tmp_path / "out.pdf", text)
 
 
 @needs_typst
@@ -351,4 +366,4 @@ def test_typst_pdf_shows_text(part, key, tmp_path):
     text = STRINGS[key]
     result = compile_typst(_table(part, text), tmp_path, check=False)
     assert result.returncode == 0, result.stderr
-    assert _squash(text) in _squash(pdf_text(tmp_path / "out.pdf"))
+    _assert_pdf_text(tmp_path / "out.pdf", text)
