@@ -316,13 +316,13 @@ def _known_failure(fmt, part, key):
     """Return why a case fails today, or None if it should pass."""
     if fmt == "latex":
         if part == "notes" and key == "percent":
-            return "% in notes starts a LaTeX comment (#99)"
+            return None
         if key in LATEX_UNESCAPED:
-            return "LaTeX output does not escape text"
+            return "LaTeX output does not escape text (#135)"
     if fmt == "typst" and (
         key in TYPST_UNESCAPED or (key == "star" and part in {"caption", "model_head"})
     ):
-        return "Typst output does not escape this character (#122)"
+        return "Typst output does not escape this character (#135)"
     return None
 
 
