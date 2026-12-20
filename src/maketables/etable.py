@@ -57,8 +57,8 @@ class ETable(MTable):
         Bottom panel statistics to display (order is kept). Examples:
         'N', 'r2', 'adj_r2', 'r2_within', 'se_type'. If None, defaults to
         ETable.DEFAULT_MODEL_STATS (currently ['N','r2']). Each row uses one
-        number format: counts as integers, other values with three decimals
-        (see ETable.DEFAULT_STAT_FMT).
+        number format. Observations, clusters and events use integers. Other
+        numeric statistics use three decimals.
     model_stats_labels : dict[str, str], optional
         Mapping from stat key to display label (e.g., {'N': 'Observations'}).
         Defaults come from ETable.DEFAULT_STAT_LABELS; user-provided entries override.
@@ -182,17 +182,7 @@ class ETable(MTable):
         "rmse": "RMSE",
         "fstat_1st": "First-stage F",
     }
-    # Count-like rows use integer precision unless a model reports a fraction.
-    DEFAULT_STAT_FMT: ClassVar[dict[str, str]] = {
-        "N": ",.0f",
-        "n_clusters": ",.0f",
-        "events": ",.0f",
-        "df_model": ",.0f",
-        "df_resid": ",.0f",
-        "llr_df": ",.0f",
-    }
-    DEFAULT_STAT_FMT_INT = ",d"
-    DEFAULT_STAT_FMT_FLOAT = ",.3f"
+    _COUNT_STATS = frozenset({"N", "n_clusters", "events"})
     DEFAULT_SHOW_SE_TYPE = True
     DEFAULT_SHOW_FE = True
     DEFAULT_HEAD_ORDER: ClassVar[HeadOrder] = "dh"
@@ -512,20 +502,7 @@ class ETable(MTable):
             return [self._extract_se_type(model) for model in models]
         values = [self._get_extractor(model).stat(model, key) for model in models]
         numbers = (int, float, np.integer, np.floating)
-        floats = [
-            v
-            for v in values
-            if isinstance(v, (float, np.floating)) and not math.isnan(v)
-        ]
-        spec = self.DEFAULT_STAT_FMT.get(key)
-        if spec == ",.0f" and any(not float(v).is_integer() for v in floats):
-            spec = self.DEFAULT_STAT_FMT_FLOAT
-        if spec is None:
-            spec = (
-                self.DEFAULT_STAT_FMT_FLOAT
-                if floats or key in self.DEFAULT_STAT_LABELS
-                else self.DEFAULT_STAT_FMT_INT
-            )
+        spec = ",.0f" if key in self._COUNT_STATS else ",.3f"
         cells = []
         for value in values:
             if value is None or (
@@ -533,7 +510,8 @@ class ETable(MTable):
             ):
                 cells.append("-")
             elif isinstance(value, numbers):
-                cells.append(format(value, spec))
+                text = format(value, spec)
+                cells.append(text[1:] if text in {"-0.000", "-0"} else text)
             else:
                 cells.append(str(value))
         return cells

@@ -199,7 +199,7 @@ def test_model_stat_rows_use_one_format_per_row():
         ["0.500", "0.512"],
         ["1.500", "0.850"],
         ["1,234.500", "12.000"],
-        ["5", "10"],
+        ["5.000", "10.000"],
     ]
 
 
@@ -216,3 +216,14 @@ def test_fractional_degrees_of_freedom_and_mixed_numeric_types():
         ["1.000", "1.000"],
         ["1.000", "2.500"],
     ]
+
+
+def test_stat_row_normalizes_only_rounded_negative_zero():
+    models = [_StatsResult({"ll": value}) for value in (-0.0, -0.0004, -0.0006)]
+    stats = mt.ETable(models, model_stats=["ll"]).df.loc["stats"]
+    assert stats.iloc[0].tolist() == ["0.000", "0.000", "-0.001"]
+
+
+def test_integral_degrees_of_freedom_use_the_same_precision_as_fractional():
+    table = mt.ETable([_StatsResult({"df_resid": 9})], model_stats=["df_resid"])
+    assert table.df.loc["stats"].iloc[0, 0] == "9.000"

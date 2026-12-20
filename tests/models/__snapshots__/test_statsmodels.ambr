@@ -413,7 +413,7 @@
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">Log-likelihood</th>
-      <td class="gt_row gt_center">-0.000</td>
+      <td class="gt_row gt_center">0.000</td>
     </tr>
   </tbody>
     <tfoot class="gt_sourcenotes">
@@ -457,7 +457,7 @@
   Pseudo $R^2$ & 1.000 \\
   \addlinespace[0.5ex]
   \addlinespace[0.5ex]
-  Log-likelihood & -0.000 \\
+  Log-likelihood & 0.000 \\
   \addlinespace[0.5ex]
   \bottomrule
   \end{tabularx}
@@ -486,7 +486,7 @@
     table.hline(stroke: 0.03em),
     [Observations], [100],
     [Pseudo $R^2$], [1.000],
-    [Log-likelihood], [-0.000],
+    [Log-likelihood], [0.000],
     table.hline(stroke: 0.08em),
     [#table.cell(colspan: 2)[#text(size: 10pt)[Significance levels: \* p \< 0.1, \*\* p \< 0.05, \*\*\* p \< 0.01. Format of coefficient cell: Coefficient   (Std. Error)]]],
   )
