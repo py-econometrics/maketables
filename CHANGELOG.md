@@ -8,8 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Objects implementing the plug-in format (`__maketables_coef_table__`) were handled by a built-in extractor instead when they also matched its checks: an object with `params`, `bse` and `pvalues` went to the statsmodels extractor, and its plug-in coefficients, statistics and dependent variable were ignored. The plug-in format is now checked first
-- Extractors added with `register_extractor()` were tried after the built-in ones, so a user extractor for a model that a built-in extractor also accepts (such as the `MyStatsmodelsExtractor` example in the docs) was never used. Registered extractors are now tried before the built-in ones, in registration order
+- MakeTables now tries user extractors in registration order, then model plug-ins, then built-ins. Previously a built-in could silently override both a user registration and the model’s own plug-in.
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 
 ## [0.2.0] - 2026-10-19

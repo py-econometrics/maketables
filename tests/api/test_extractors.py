@@ -23,6 +23,7 @@ from maketables.extractors import (
 @pytest.fixture
 def clean_registry(monkeypatch):
     """Run with an isolated registry; the global one is restored afterwards."""
+    monkeypatch.setattr(ex, "_BUILTIN_EXTRACTORS", [])
     monkeypatch.setattr(ex, "_EXTRACTOR_REGISTRY", [])
     return ex._EXTRACTOR_REGISTRY
 
@@ -43,7 +44,7 @@ class _DummyExtractor:
 
 
 def test_builtin_extractors_registered_in_order():
-    names = [type(e).__name__ for e in ex._EXTRACTOR_REGISTRY]
+    names = [type(e).__name__ for e in ex._BUILTIN_EXTRACTORS]
     assert names[:3] == [
         "PyFixestExtractor",
         "LinearmodelsExtractor",
@@ -61,7 +62,8 @@ def test_register_extractor_appends_and_is_used(clean_registry):
 @pytest.fixture
 def builtin_registry(monkeypatch):
     """Run with a copy of the real registry (built-ins included)."""
-    monkeypatch.setattr(ex, "_EXTRACTOR_REGISTRY", list(ex._EXTRACTOR_REGISTRY))
+    monkeypatch.setattr(ex, "_BUILTIN_EXTRACTORS", list(ex._BUILTIN_EXTRACTORS))
+    monkeypatch.setattr(ex, "_EXTRACTOR_REGISTRY", [])
     return ex._EXTRACTOR_REGISTRY
 
 
@@ -85,11 +87,10 @@ def test_registered_extractor_overrides_builtin(builtin_registry, statsmodels_ol
 
 
 def test_registered_extractors_precede_builtins_in_order(builtin_registry):
-    builtins = list(builtin_registry)
     first, second = _DummyExtractor(), _DummyExtractor()
     register_extractor(first)
     register_extractor(second)
-    assert builtin_registry == [first, second, *builtins]
+    assert builtin_registry == [first, second]
     assert get_extractor(_Dummy()) is first
 
 
@@ -158,11 +159,21 @@ def test_plugin_wins_over_builtin_duck_typing():
     assert e.depvar(m) == "outcome"
 
 
-def test_plugin_precedes_registered_and_builtin_extractors(builtin_registry):
-    register_extractor(_DummyExtractor())
+def test_registered_extractor_overrides_plugin(builtin_registry):
     model = _DuckTypedPlugin()
-    assert StatsmodelsExtractor().can_handle(model)
-    assert isinstance(get_extractor(model), PluginExtractor)
+    mine = StatsmodelsExtractor()
+    register_extractor(mine)
+    chosen = get_extractor(model)
+    assert chosen is mine
+    assert chosen.coef_table(model)["b"].tolist() == [1.0, 2.0]
+
+
+def test_clear_preserves_model_plugin_only(builtin_registry, statsmodels_ols):
+    register_extractor(_DummyExtractor())
+    ex.clear_extractors()
+    with pytest.raises(TypeError, match=r"Registered extractors \(0\)"):
+        get_extractor(statsmodels_ols)
+    assert isinstance(get_extractor(_DuckTypedPlugin()), PluginExtractor)
 
 
 def test_plugin_values_reach_etable():

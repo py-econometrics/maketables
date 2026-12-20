@@ -205,33 +205,24 @@ def register_extractor(extractor: ModelExtractor) -> None:
     """
     Register a model extractor in the global registry.
 
-    Registered extractors are tried before the built-in ones, in the order
-    they were registered, so they can also take over models that a built-in
-    extractor would handle.
+    User registrations take priority over model plug-ins and built-ins.
+    The first registered extractor that accepts the model wins.
 
     Args:
         extractor: ModelExtractor instance to register.
     """
-    first_builtin = next(
-        (
-            i
-            for i, ex in enumerate(_EXTRACTOR_REGISTRY)
-            if any(ex is b for b in _BUILTIN_EXTRACTORS)
-        ),
-        len(_EXTRACTOR_REGISTRY),
-    )
-    _EXTRACTOR_REGISTRY.insert(first_builtin, extractor)
-
-
-def _register_builtin(extractor: ModelExtractor) -> None:
-    """Register a built-in extractor, after all previously registered ones."""
-    _BUILTIN_EXTRACTORS.append(extractor)
     _EXTRACTOR_REGISTRY.append(extractor)
 
 
+def _register_builtin(extractor: ModelExtractor) -> None:
+    """Register a fallback for models without a user extractor or plug-in."""
+    _BUILTIN_EXTRACTORS.append(extractor)
+
+
 def clear_extractors() -> None:
-    """Clear all registered extractors from the registry."""
+    """Clear user and built-in extractors. Model plug-ins remain available."""
     _EXTRACTOR_REGISTRY.clear()
+    _BUILTIN_EXTRACTORS.clear()
 
 
 class PluginExtractor:
@@ -336,13 +327,8 @@ def get_extractor(model: Any) -> ModelExtractor:
     """
     Find and return the appropriate extractor for a given model.
 
-    Strategy (in order):
-    1. Check for plug-in format (__maketables_coef_table__ attribute)
-    2. Check registered extractors (package-specific implementations)
-
-    The plug-in format is an explicit opt-in by the model's class, so it takes
-    precedence over registered extractors, some of which recognize models by
-    duck typing (e.g. any object with params, bse and pvalues).
+    Try user extractors in registration order, then the model's plug-in
+    attributes, then built-in extractors. The first match wins.
 
     The plug-in format allows external packages to integrate without modifying
     maketables.
@@ -361,30 +347,23 @@ def get_extractor(model: Any) -> ModelExtractor:
         TypeError: If no registered extractor or plug-in format can handle
             the model type.
     """
-    plugin_extractor = PluginExtractor()
-    try:
-        if plugin_extractor.can_handle(model):
-            return plugin_extractor
-    except Exception:
-        pass
-
-    for ex in _EXTRACTOR_REGISTRY:
+    for ex in (*_EXTRACTOR_REGISTRY, PluginExtractor(), *_BUILTIN_EXTRACTORS):
         try:
             if ex.can_handle(model):
                 return ex
         except Exception:
             continue
 
-    # Build helpful error message
+    registered = _EXTRACTOR_REGISTRY + _BUILTIN_EXTRACTORS
     model_type = type(model).__name__
     model_module = type(model).__module__
 
     error_msg = (
         f"No extractor available for model type: {model_type} from {model_module}\n\n"
-        f"Registered extractors ({len(_EXTRACTOR_REGISTRY)}):\n"
+        f"Registered extractors ({len(registered)}):\n"
     )
 
-    for i, extractor in enumerate(_EXTRACTOR_REGISTRY, 1):
+    for i, extractor in enumerate(registered, 1):
         extractor_name = type(extractor).__name__
         error_msg += f"  {i}. {extractor_name}\n"
 
