@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Misspelled keyword arguments were silently ignored: `ETable(m, captoin="...")` built a table without a caption and `make("tex", tex_styel={...})` dropped the style. The `MTable`, `ETable`, `DTable` and `BTable` constructors and `make`, `save`, `update_tex`, `update_typst` and `update_docx` now raise `TypeError` naming the unexpected keyword. The four style dicts (`tex_style`, `typst_style`, `docx_style`, `gt_style`) are still accepted by every output method. Code that passed unused keywords needs updating
+- Table constructors and output methods now raise `TypeError` for unknown keywords. Output methods also reject styles for formats they do not produce. For example, `make("tex", gt_style={})` raises, while `save("tex", show=True, gt_style={})` styles the HTML preview. Calling `make()` without a format now applies HTML, LaTeX and Typst styles to the current display.
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 
 ## [0.2.0] - 2026-10-19

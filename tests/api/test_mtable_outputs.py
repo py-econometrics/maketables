@@ -556,8 +556,80 @@ def test_make_rejects_unknown_keyword(type_):
 def test_make_accepts_style_keywords():
     t = _table()
     assert "9pt" in t.make("tex", tex_style={"tabcolsep": "9pt"})
-    # Styles for other formats are accepted as before (and have no effect).
-    assert t.make("tex", gt_style={"table_width": "50%"}) == t.make("tex")
+    assert "50%" in t.make("html", gt_style={"table_width": "50%"})
+
+
+@pytest.mark.parametrize(
+    ("target", "style"),
+    [
+        ("tex", "gt_style"),
+        ("typst", "docx_style"),
+        ("docx", "tex_style"),
+        ("gt", "tex_style"),
+        ("html", "typst_style"),
+        (None, "docx_style"),
+    ],
+)
+def test_make_rejects_unrelated_styles(target, style):
+    with pytest.raises(TypeError, match=style):
+        _table().make(target, **{style: {}})
+
+
+def test_quarto_styles_follow_target(monkeypatch):
+    table = _table()
+    monkeypatch.setattr(table, "_resolve_quarto_output_type", lambda: "tex")
+    with pytest.raises(TypeError, match="gt_style"):
+        table.make("quarto", gt_style={})
+    assert "9pt" in table.make("quarto", tex_style={"tabcolsep": "9pt"})
+
+
+def test_make_styles_apply_only_to_current_display():
+    table = _table(tex_style={"texlocation": "b"})
+    with mock.patch("maketables.mtable.display") as disp:
+        table.make(
+            tex_style={"tabcolsep": "9pt"},
+            gt_style={"table_width": "57%"},
+            typst_style={"notes_font_size": "7pt"},
+        )
+    bundle = disp.call_args.args[0]
+    assert "9pt" in bundle["text/latex"]
+    assert "[b]" in bundle["text/latex"]
+    assert "57%" in bundle["text/html"]
+    assert "7pt" in bundle["text/typst"]
+    assert "9pt" not in table._repr_mimebundle_()["text/latex"]
+
+
+@pytest.mark.parametrize("target", ["tex", "docx", "typst"])
+def test_unused_preview_style_preserves_file(tmp_path, target):
+    path = tmp_path / f"existing.{target}"
+    path.write_text("original")
+    table = _table()
+    with pytest.raises(TypeError, match="gt_style"):
+        table.save(target, str(path), replace=True, show=False, gt_style={})
+    with pytest.raises(TypeError, match="gt_style"):
+        getattr(table, f"update_{target}")(str(path), show=False, gt_style={})
+    assert path.read_text() == "original"
+
+
+@pytest.mark.parametrize("target", ["tex", "docx", "typst"])
+def test_update_styles_preview_only_when_shown(tmp_path, target):
+    path = tmp_path / f"table.{target}"
+    update = getattr(_table(), f"update_{target}")
+    shown = update(str(path), show=True, gt_style={"table_width": "57%"})
+    assert "57%" in shown.as_raw_html()
+    assert path.exists()
+
+
+def test_save_styles_follow_outputs(tmp_path):
+    path = tmp_path / "t.html"
+    with pytest.raises(TypeError, match="tex_style"):
+        _table().save("html", str(path), tex_style={})
+    assert not path.exists()
+    assert (
+        _table().save("html", str(path), show=False, gt_style={"table_width": "57%"})
+        is None
+    )
+    assert "57%" in path.read_text()
 
 
 @pytest.mark.parametrize("type_", ["tex", "typst", "docx", "html"])
