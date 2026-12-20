@@ -290,7 +290,7 @@ class TestStatsmodelsExtractor:
         assert (df["ci95l"] < df["ci90l"]).all()
         assert (df["ci95u"] > df["ci90u"]).all()
 
-    def test_coef_table_fallback_without_conf_int(self):
+    def test_coef_table_without_conf_int(self):
         m = types.SimpleNamespace(
             params=pd.Series([1.0, 2.0], index=["a", "b"]),
             bse=pd.Series([0.5, 0.5], index=["a", "b"]),
@@ -298,8 +298,29 @@ class TestStatsmodelsExtractor:
         )
         df = StatsmodelsExtractor().coef_table(m)
         assert "t" not in df.columns
-        np.testing.assert_allclose(df["ci95l"], [1 - 0.98, 2 - 0.98])
-        np.testing.assert_allclose(df["ci90u"], [1 + 0.8225, 2 + 0.8225])
+        assert df[["ci95l", "ci95u", "ci90l", "ci90u"]].isna().all().all()
+
+    def test_conf_int_aligns_by_coefficient_name(self):
+        def intervals(alpha):
+            return pd.DataFrame([[9.0, 11.0], [0.0, 2.0]], index=["b", "a"])
+
+        model = types.SimpleNamespace(
+            params=pd.Series({"a": 1.0, "b": 10.0}), conf_int=intervals
+        )
+        df = StatsmodelsExtractor().coef_table(model)
+        for level in (95, 90):
+            bounds = df[[f"ci{level}l", f"ci{level}u"]]
+            np.testing.assert_array_equal(bounds.loc["a"], [0, 2])
+            np.testing.assert_array_equal(bounds.loc["b"], [9, 11])
+
+    def test_malformed_bounds_are_missing(self):
+        m = types.SimpleNamespace(
+            params=pd.Series({"a": 1.0, "b": 10.0}),
+            conf_int=lambda **_kwargs: np.array([[0.0, 2.0]]),
+        )
+        with pytest.warns(RuntimeWarning, match="expected two bounds per coefficient"):
+            df = StatsmodelsExtractor().coef_table(m)
+        assert df[["ci95l", "ci95u", "ci90l", "ci90u"]].isna().all().all()
 
     def test_coef_table_no_normal_approximation_when_conf_int_fails(self):
         def bad(alpha=0.05):
@@ -312,7 +333,8 @@ class TestStatsmodelsExtractor:
             tvalues=pd.Series([1.0], index=["a"]),
             conf_int=bad,
         )
-        df = StatsmodelsExtractor().coef_table(m)
+        with pytest.warns(RuntimeWarning, match="confidence interval"):
+            df = StatsmodelsExtractor().coef_table(m)
         assert df[["ci95l", "ci95u", "ci90l", "ci90u"]].isna().all().all()
         assert df["t"].iloc[0] == 1.0
 
@@ -334,6 +356,19 @@ class TestStatsmodelsExtractor:
         df = StatsmodelsExtractor().coef_table(array_ols)
         np.testing.assert_allclose(df[["ci95l", "ci95u"]], array_ols.conf_int(0.05))
         np.testing.assert_allclose(df[["ci90l", "ci90u"]], array_ols.conf_int(0.10))
+
+    def test_array_ols_interval_includes_zero(self, array_ols):
+        import statsmodels.api as sm
+
+        from maketables import ETable
+
+        # With 17 residual degrees of freedom the t interval includes zero,
+        # but the normal approximation would exclude it.
+        x = array_ols.model.exog
+        result = sm.OLS(array_ols.model.endog - 0.29 * x[:, 1], x).fit()
+        assert result.pvalues[1] == pytest.approx(0.057658, abs=1e-6)
+        tex = ETable(result, coef_fmt="b [ci95l, ci95u]").make("tex")
+        assert "x1 & 0.336 [-0.012, 0.684]" in tex
 
     def test_etable_with_array_input(self, array_ols):
         from maketables import ETable
@@ -481,15 +516,17 @@ class TestLinearmodelsExtractor:
         e = LinearmodelsExtractor()
         df = e.coef_table(types.SimpleNamespace(**base))
         assert "t" not in df.columns
-        assert df["ci95u"].iloc[0] == pytest.approx(2.96)
-        assert df["ci90l"].iloc[0] == pytest.approx(1 - 1.645)
+        assert df[["ci95l", "ci95u", "ci90l", "ci90u"]].isna().all().all()
 
-        def bad(level=0.95):
-            raise RuntimeError
+        def partial(level):
+            if level == 0.95:
+                raise RuntimeError("unavailable")
+            return pd.DataFrame([[0.2, 1.8]], index=idx)
 
-        df = e.coef_table(types.SimpleNamespace(conf_int=bad, **base))
-        assert df["ci95l"].iloc[0] == pytest.approx(-0.96)
-        assert df["ci90u"].iloc[0] == pytest.approx(2.645)
+        with pytest.warns(RuntimeWarning, match="95% confidence interval.*unavailable"):
+            df = e.coef_table(types.SimpleNamespace(conf_int=partial, **base))
+        assert df[["ci95l", "ci95u"]].isna().all().all()
+        np.testing.assert_array_equal(df[["ci90l", "ci90u"]], [[0.2, 1.8]])
 
     def test_stats_panel(self, linearmodels_panelols):
         e = LinearmodelsExtractor()
