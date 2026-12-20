@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - linearmodels models fitted without a formula had no usable dependent variable name: `PanelOLS(y, X).fit()` (and the other panel models) raised `TypeError: attribute name must be string, not 'int'` in `ETable`, and `IV2SLS(dep, exog, endog, instr).fit()` showed an empty name because its `formula` is `""`. The name now comes from the dependent data's column
 - Statistics looked up on a model's `.model` could return methods: for statsmodels `RLM`, `deviance` printed `<bound method RLM.deviance ...>` in the table, and `ll` crashed `ETable` (and `supported_stats`/`inspect_model`) with `NotImplementedError` from `RLMResults.llf`. Methods are no longer treated as statistics, and a statistic whose property raises `NotImplementedError` is shown as missing
 - Passing `rgroup_display`, which the `ETable` and `BTable` docstrings list as a forwarded keyword, raised `TypeError: ... got multiple values for keyword argument 'rgroup_display'` in `ETable`, `DTable` and `BTable`. It now overrides the default (`False` for `ETable`; for `DTable`/`BTable`, shown only when `byrow` is set)
+- `ETable(model_stats="r2")` split the string into the statistics "r" and "2"; a single string is now one statistic, as for `keep` and `drop`. Two statistics shown under the same label (e.g. via `model_stats_labels`) silently kept only the last row and now raise `ValueError`
 
 ## [0.2.0] - 2026-10-19
 
