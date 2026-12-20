@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
 - `ETable(signif_code=[])` raised `ValueError` although the docstring documents an empty list as the way to disable significance stars. It now removes the stars and the significance-levels sentence from the default note
 - linearmodels models fitted without a formula had no usable dependent variable name: `PanelOLS(y, X).fit()` (and the other panel models) raised `TypeError: attribute name must be string, not 'int'` in `ETable`, and `IV2SLS(dep, exog, endog, instr).fit()` showed an empty name because its `formula` is `""`. The name now comes from the dependent data's column
+- Statistics looked up on a model's `.model` could return methods: for statsmodels `RLM`, `deviance` printed `<bound method RLM.deviance ...>` in the table, and `ll` crashed `ETable` (and `supported_stats`/`inspect_model`) with `NotImplementedError` from `RLMResults.llf`. Methods are no longer treated as statistics, and a statistic whose property raises `NotImplementedError` is shown as missing
 
 ## [0.2.0] - 2026-10-19
 
