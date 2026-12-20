@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed-effect rows in `ETable` showed "-" for every fixed effect of a pyfixest model with more than one (`y ~ x | f + g`, `csw0(f, g)`): pyfixest stores the fixed effects as `"f + g"`, and the presence check split that string on a bare `+`, leaving `"f "` and `" g"`
 - `ETable` moved the intercept to the last row even when `order` or `keep` placed it elsewhere (`order=['Intercept', 'x2', 'x1']` gave `x2, x1, Intercept`). The intercept now stays last only when `'Intercept'` is not listed in `keep` or `order`
 - `update_docx(tab_num=...)` now follows its documented 1-based indexing: `tab_num=0` overwrote the last table and negative values raised `IndexError`, while values outside `1..n_tables` are documented to append. Replacing a table now writes a new table in its place, where it used to reuse the old one. Reusing it raised `IndexError` when the new table had more columns, left empty columns when it had fewer, and added a second set of cell margins on each replacement
+- `update_tex()` duplicated the whole file when the table to replace was the last thing in it, as in a file written by `save(type="tex")` (no newline after `\end{table}`): the new table was written followed by a full copy of the original file, old table included. It also removed the newline after a replaced table. The replacement now ends exactly at `\end{table}` and leaves the following text untouched
 
 ## [0.2.0] - 2026-10-19
 
