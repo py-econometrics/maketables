@@ -85,3 +85,34 @@ def test_mixed_models_keep_model_metadata(choices):
     assert table.df.loc["stats", "Sample"].tolist() == ["Full", "", "Subset"]
     assert table.df.loc["stats", "Observations"].tolist() == ["300", "", "100"]
     assert "10 vs 1" in table.make(type="tex")
+
+
+def test_statistics_span_only_their_own_comparisons(choices):
+    from lxml import html
+
+    multi = smf.mnlogit("choice ~ x", choices).fit(disp=False)
+    ols = smf.ols("choice ~ x", choices).fit()
+    table = ETable(
+        [multi, multi, ols],
+        model_stats=["N"],
+        custom_model_stats={"Sample": ["Full", "Full", "Full"]},
+    )
+    original = table.df.copy()
+    tex = table.make(type="tex")
+    typst = table.make(type="typst")
+    docx = table.make(type="docx").tables[0]
+    root = html.fromstring(table.make(type="gt").as_raw_html())
+    for label, val in [("Observations", "300"), ("Sample", "Full")]:
+        merged = rf"\multicolumn{{2}}{{c}}{{{val}}}"
+        assert f"{label} & {merged} & {merged} & {val}" in tex
+        cell = f"table.cell(colspan: 2, align: center)[{val}]"
+        assert f"[{label}], {cell}, {cell}, [{val}]" in typst
+        row = next(row for row in docx.rows if row.cells[0].text == label)
+        cells = row.cells
+        assert [c.text for c in cells[1:]] == [val] * 5
+        cells[1].text = "changed"
+        assert [c.text for c in cells[1:]] == ["changed", "changed", val, val, val]
+        cells = root.xpath(".//tbody/tr[th=$label]/td", label=label)
+        assert [c.get("colspan") for c in cells] == ["2", "2", None]
+        assert [c.text_content() for c in cells] == [val] * 3
+    pd.testing.assert_frame_equal(table.df, original)

@@ -5,6 +5,7 @@ import math
 import re
 import warnings
 from collections.abc import ValuesView
+from itertools import pairwise
 from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
@@ -34,7 +35,8 @@ class ETable(MTable):
         Built-in support: pyfixest, statsmodels, linearmodels.
         For statsmodels MNLogit, each non-reference outcome gets a column
         labeled against the reference outcome. Columns share a model number.
-        Model statistics appear once, under the first comparison.
+        Rendered statistics span all comparisons for the model. In the
+        underlying DataFrame they occupy its first comparison column.
     signif_code : list[float], optional
         Three ascending p-value cutoffs for significance stars, default
         ETable.DEFAULT_SIGNIF_CODE = [0.01, 0.05, 0.10]. Pass an empty list
@@ -435,6 +437,13 @@ class ETable(MTable):
             rgroup_display=False,
             **kwargs,
         )
+
+        if len(model_ids) > len(models):
+            # Equal statistics in adjacent models still belong to separate fits.
+            starts = [*model_columns, len(model_ids)]
+            spans = [(a, b - a) for a, b in pairwise(starts)]
+            for row in range(len(res) + len(fe_df), len(res_all)):
+                self._body_spans[row] = spans
 
     # ---------- Dispatch helpers (package detection) ----------
 

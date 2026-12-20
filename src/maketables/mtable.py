@@ -17,6 +17,7 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 from great_tables import GT
 from great_tables import html as _gt_html
 from IPython.display import display
+from lxml import html
 
 from .symbols import translate_symbols
 
@@ -294,6 +295,8 @@ class MTable:
         if isinstance(df.index, pd.MultiIndex) and df.index.nlevels > 2:
             raise ValueError("Row index can have at most two levels.")
         self.df = df
+        # Body row -> (first data column, width) pairs, excluding the stub.
+        self._body_spans: dict[int, list[tuple[int, int]]] = {}
         self.notes = notes
         self.caption = caption
         self.tab_label = tab_label
@@ -318,6 +321,11 @@ class MTable:
             "docx_style": docx_style or {},
             "gt_style": gt_style or {},
         }
+
+    def _body_cells(self, row: int) -> list[tuple[int, int]]:
+        if row in self._body_spans:
+            return self._body_spans[row]
+        return [(j, 1) for j in range(self.df.shape[1])]
 
     def _translate_symbols(self, text: str, output_format: str) -> str:
         """
@@ -1024,7 +1032,7 @@ class MTable:
         row_group_rows = []
         if row_groups:
             current_group = None
-            for idx, row in dfs.iterrows():
+            for ridx, (idx, row) in enumerate(dfs.iterrows()):
                 row_index = cast("tuple[Any, ...]", idx)
                 if row_index[0] != current_group:
                     # New row group
@@ -1046,8 +1054,11 @@ class MTable:
                             cell.text = ""
                 row_cells = table.add_row().cells
                 row_cells[0].text = self._translate_symbols(str(row_index[1]), "docx")
-                for i, val in enumerate(row):
-                    row_cells[i + 1].text = self._translate_symbols(str(val), "docx")
+                for j, span in self._body_cells(ridx):
+                    cell = row_cells[j + 1]
+                    if span > 1:
+                        cell = cell.merge(row_cells[j + span])
+                    cell.text = self._translate_symbols(str(row.iloc[j]), "docx")
         else:
             for idx, row in dfs.iterrows():
                 row_cells = table.add_row().cells
@@ -1465,8 +1476,12 @@ class MTable:
                         body_lines.append(rf"\addlinespace[{s['data_addlinespace']}]")
 
                     row_label = _wrap_linebreaks(str(dfs.index[ridx]), align="l")
-                    vals = [dfs.iloc[ridx, j] for j in range(data_cols)]
-                    row_parts = [row_label] + [str(v) for v in vals]
+                    row_parts = [row_label]
+                    for j, span in self._body_cells(ridx):
+                        val = str(dfs.iloc[ridx, j])
+                        if span > 1:
+                            val = rf"\multicolumn{{{span}}}{{c}}{{{val}}}"
+                        row_parts.append(val)
                     body_lines.append(" & ".join(row_parts) + r" \\")
 
                     # Add space after data row
@@ -1816,9 +1831,11 @@ class MTable:
                 for ridx in range(start, end):
                     row_label = str(dfs.index[ridx])
                     row_parts = [_format_typst_cell(row_label)]
-                    for j in range(data_cols):
-                        cell_val = str(dfs.iloc[ridx, j])
-                        row_parts.append(_format_typst_cell(cell_val))
+                    for j, span in self._body_cells(ridx):
+                        val = _format_typst_cell(str(dfs.iloc[ridx, j]))
+                        if span > 1:
+                            val = f"table.cell(colspan: {span}, align: center){val}"
+                        row_parts.append(val)
                     lines.append(_row_line(row_parts))
 
                 start = end
@@ -2082,6 +2099,19 @@ class MTable:
 
         # Apply symbol translation to the final HTML output
         html_output = gt.as_raw_html()
+        if self._body_spans:
+            # GT supports header spanners only. Apply body spans to the same
+            # rendered HTML used for both notebooks and exported tables.
+            root = html.fromstring(html_output)
+            rows = root.xpath(".//tbody/tr[td]")
+            for ridx, spans in self._body_spans.items():
+                cells = rows[ridx].findall("td")
+                for j, span in spans:
+                    if span > 1:
+                        cells[j].set("colspan", str(span))
+                        for extra in cells[j + 1 : j + span]:
+                            rows[ridx].remove(extra)
+            html_output = html.tostring(root, encoding="unicode")
         translated_html = self._translate_symbols(html_output, "html")
 
         # Create a new GT object with the translated HTML
