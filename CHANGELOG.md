@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
 - Missing cell values rendered differently per format: `None` and `pd.NA` printed as "None"/"<NA>" in LaTeX, Typst and DOCX, DOCX showed "nan" for `NaN`, and HTML emitted an unescaped `<NA>`. Missing values (`None`, `NaN`, `pd.NA`, `NaT`) now render as blank cells in every format
-- `ETable(custom_model_stats=...)` with a row shorter than the number of models silently left the remaining cells missing (and a longer row raised a pandas length error). Each row must now have one entry per model, as for `custom_stats` and `model_heads`, and a plain string raises `TypeError` instead of being split into characters
+- `ETable` now reads `custom_model_stats` rows in model order. Series index labels could previously reorder built-in statistics, including sample sizes. Each row must supply one value per model. Use `None` to leave a cell blank.
 
 ## [0.2.0] - 2026-10-19
 
