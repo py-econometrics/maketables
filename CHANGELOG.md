@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ETable` now displays statsmodels `MNLogit` results with one column per outcome comparison and one set of statistics per fit. For other statsmodels results with multidimensional coefficients, the error now identifies the model and coefficient shape.
+
 ### Fixed
 - `BTable` with `fixed_effects` reported the wrong balance p-value: the joint test assumed the first coefficient was the intercept, which a fixed-effects model does not have, so it dropped the first group indicator (with two groups it raised `IndexError`). The test now excludes only the intercept when present. Several fixed effects are now joined with `+` (they were joined with `.`, which pyfixest rejects)
 - `MTable(notes=None)` raised `TypeError` in DOCX output while LaTeX, Typst and HTML accept it. DOCX now treats `None` like an empty note

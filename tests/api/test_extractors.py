@@ -283,6 +283,14 @@ class TestPluginExtractor:
 
 
 class TestStatsmodelsExtractor:
+    def test_unsupported_matrix_params_name_the_model(self):
+        from statsmodels.tsa.api import VAR
+
+        data = np.random.default_rng(1).normal(size=(100, 2))
+        result = VAR(data).fit(1)
+        with pytest.raises(TypeError, match=r"VAR returned params with shape \(3, 2\)"):
+            StatsmodelsExtractor().coef_table(result)
+
     def test_coef_table(self, statsmodels_ols):
         df = StatsmodelsExtractor().coef_table(statsmodels_ols)
         assert list(df.columns) == [
