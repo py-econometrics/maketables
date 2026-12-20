@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Default `BTable` notes lower-cased everything after the first character, so user labels changed case (`labels={"state": "US State"}` gave "clustered on us state"), and several notes ended in a doubled period ("std. dev..", "robust standard errors..") or in none (fixed effects with clustered errors). `DTable`'s note likewise ended in "Std. Dev..". Labels now keep their case and each sentence ends with exactly one period
 - Fixed-effect rows in `ETable` showed "-" for every fixed effect of a pyfixest model with more than one (`y ~ x | f + g`, `csw0(f, g)`): pyfixest stores the fixed effects as `"f + g"`, and the presence check split that string on a bare `+`, leaving `"f "` and `" g"`
 - `ETable` moved the intercept to the last row even when `order` or `keep` placed it elsewhere (`order=['Intercept', 'x2', 'x1']` gave `x2, x1, Intercept`). The intercept now stays last only when `'Intercept'` is not listed in `keep` or `order`
+- `update_docx(tab_num=...)` now follows its documented 1-based indexing: `tab_num=0` overwrote the last table and negative values raised `IndexError`, while values outside `1..n_tables` are documented to append. Replacing a table now writes a new table in its place, where it used to reuse the old one. Reusing it raised `IndexError` when the new table had more columns, left empty columns when it had fewer, and added a second set of cell margins on each replacement
 
 ## [0.2.0] - 2026-10-19
 
