@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ETable(signif_code=[])` raised `ValueError` although the docstring documents an empty list as the way to disable significance stars. It now removes the stars and the significance-levels sentence from the default note
 - linearmodels models fitted without a formula had no usable dependent variable name: `PanelOLS(y, X).fit()` (and the other panel models) raised `TypeError: attribute name must be string, not 'int'` in `ETable`, and `IV2SLS(dep, exog, endog, instr).fit()` showed an empty name because its `formula` is `""`. The name now comes from the dependent data's column
 - Statistics looked up on a model's `.model` could return methods: for statsmodels `RLM`, `deviance` printed `<bound method RLM.deviance ...>` in the table, and `ll` crashed `ETable` (and `supported_stats`/`inspect_model`) with `NotImplementedError` from `RLMResults.llf`. Methods are no longer treated as statistics, and a statistic whose property raises `NotImplementedError` is shown as missing
+- Passing `rgroup_display`, which the `ETable` and `BTable` docstrings list as a forwarded keyword, raised `TypeError: ... got multiple values for keyword argument 'rgroup_display'` in `ETable`, `DTable` and `BTable`. It now overrides the default (`False` for `ETable`; for `DTable`/`BTable`, shown only when `byrow` is set)
 
 ## [0.2.0] - 2026-10-19
 
