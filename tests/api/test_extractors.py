@@ -317,6 +317,14 @@ class TestStatsmodelsExtractor:
         assert df["ci90u"].iloc[0] == pytest.approx(2.645)
         assert df["t"].iloc[0] == 1.0
 
+    def test_unsupported_matrix_params_name_the_model(self):
+        from statsmodels.tsa.api import VAR
+
+        data = np.random.default_rng(1).normal(size=(100, 2))
+        result = VAR(data).fit(1)
+        with pytest.raises(TypeError, match=r"VAR returned params with shape \(3, 2\)"):
+            StatsmodelsExtractor().coef_table(result)
+
     def test_stats(self, statsmodels_ols, statsmodels_logit):
         e = StatsmodelsExtractor()
         assert e.stat(statsmodels_ols, "N") == 100

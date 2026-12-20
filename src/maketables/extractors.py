@@ -825,6 +825,14 @@ class StatsmodelsExtractor:
             if isinstance(fit, MNLogit):
                 return self._mnlogit_table(model)
 
+        if np.ndim(model.params) > 1:
+            name = type(fit if fit is not None else model).__name__
+            msg = (
+                f"{name} returned params with shape {np.shape(model.params)}. "
+                "Only MNLogit supports multidimensional coefficients in this extractor."
+            )
+            raise TypeError(msg)
+
         params = pd.Series(model.params)
         params.index.name = "Coefficient"
         se = pd.Series(getattr(model, "bse", np.nan), index=params.index)

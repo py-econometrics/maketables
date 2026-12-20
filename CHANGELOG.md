@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `ETable` now displays statsmodels `MNLogit` results with one column per outcome comparison and one set of statistics per fit.
+- `ETable` now displays statsmodels `MNLogit` results with one column per outcome comparison and one set of statistics per fit. For other statsmodels results with multidimensional coefficients, the error now identifies the model and coefficient shape.
 
 ### Fixed
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
