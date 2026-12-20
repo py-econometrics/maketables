@@ -318,19 +318,21 @@ class TestStatsmodelsExtractor:
         assert df["t"].iloc[0] == 1.0
 
     @pytest.mark.parametrize("formula", [True, False])
-    def test_multi_equation_model_raises_clear_error(self, simple_df, formula):
+    @pytest.mark.parametrize(("cuts", "ncols"), [([0], 1), ([-0.5, 0.5], 2)])
+    def test_matrix_params_raise_clear_error(self, simple_df, formula, cuts, ncols):
         import statsmodels.api as sm
         import statsmodels.formula.api as smf
 
         from maketables import ETable
 
-        df = simple_df.assign(y=np.digitize(simple_df["y"], [-0.5, 0.5]))
+        df = simple_df.assign(y=np.digitize(simple_df["y"], cuts))
         if formula:
             m = smf.mnlogit("y ~ x", data=df).fit(disp=0)
         else:
             m = sm.MNLogit(df["y"].to_numpy(), sm.add_constant(df[["x"]].to_numpy()))
             m = m.fit(disp=0)
-        msg = "MNLogit results have one coefficient column per equation"
+        assert m.params.shape == (2, ncols)
+        msg = rf"requires one-dimensional params.*MNLogit returned shape \(2, {ncols}\)"
         with pytest.raises(TypeError, match=msg):
             StatsmodelsExtractor().coef_table(m)
         with pytest.raises(TypeError, match=msg):

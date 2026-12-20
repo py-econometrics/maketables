@@ -821,9 +821,8 @@ class StatsmodelsExtractor:
         if np.ndim(model.params) > 1:
             name = type(getattr(model, "model", model)).__name__
             msg = (
-                f"StatsmodelsExtractor: {name} results have one coefficient "
-                f"column per equation (params shape {np.shape(model.params)}). "
-                "Multi-equation models are not supported."
+                "StatsmodelsExtractor requires one-dimensional params, "
+                f"but {name} returned shape {np.shape(model.params)}."
             )
             raise TypeError(msg)
         params = pd.Series(model.params)
