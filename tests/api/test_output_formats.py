@@ -267,6 +267,8 @@ STRINGS = {
     "at": "ats user@example",
     "star": "str a * b",
     "bracket": "brk [0, 1] range",
+    "line_comment": "day // night",
+    "block_comment": "age /* years */ total",
 }
 
 PARTS = ["caption", "notes", "coef_label", "model_head"]
@@ -324,7 +326,7 @@ LATEX_UNESCAPED = {
     "tilde",
     "less_than",
 }
-TYPST_UNESCAPED = {"dollar", "tilde", "at"}
+TYPST_UNESCAPED = {"dollar", "tilde", "at", "line_comment"}
 
 
 def _known_failure(fmt, part, key):
@@ -335,7 +337,8 @@ def _known_failure(fmt, part, key):
         if key in LATEX_UNESCAPED:
             return "LaTeX output does not escape text (#135)"
     if fmt == "typst" and (
-        key in TYPST_UNESCAPED or (key == "star" and part in {"caption", "model_head"})
+        key in TYPST_UNESCAPED
+        or (key in {"star", "block_comment"} and part in {"caption", "model_head"})
     ):
         return "Typst output does not escape this character (#135)"
     return None
@@ -358,6 +361,44 @@ def test_latex_pdf_shows_text(part, key, tmp_path):
     result = compile_pdflatex(_table(part, text), tmp_path, check=False)
     assert result.returncode == 0, result.stdout[-1500:]
     _assert_pdf_text(tmp_path / "out.pdf", text)
+
+
+@needs_pdflatex
+@pytest.mark.xfail(
+    reason="The default LaTeX significance note prints ¡ for < with OT1 (#135)",
+    raises=AssertionError,
+    strict=True,
+)
+def test_latex_default_significance_note(tmp_path):
+    """The generated cutoffs should retain their inequality signs."""
+    compile_pdflatex(mt.ETable([_Result()], model_stats=["N"]), tmp_path, check=True)
+    _assert_pdf_text(tmp_path / "out.pdf", "* p < 0.1, ** p < 0.05, *** p < 0.01")
+
+
+@needs_typst
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/a~b",
+        pytest.param(
+            "https://example.org/a_b",
+            marks=pytest.mark.xfail(
+                reason="Typst link target stops at the escaped underscore (#135)",
+                raises=AssertionError,
+                strict=True,
+            ),
+        ),
+    ],
+)
+def test_typst_note_link_destination(url, tmp_path):
+    """Legacy Typst autolinks can display the full URL but truncate its target."""
+    import pdfplumber
+
+    compile_typst(_table("notes", url), tmp_path, check=True)
+    path = tmp_path / "out.pdf"
+    _assert_pdf_text(path, url)
+    with pdfplumber.open(path) as pdf:
+        assert url in {link["uri"] for page in pdf.pages for link in page.hyperlinks}
 
 
 @needs_typst
