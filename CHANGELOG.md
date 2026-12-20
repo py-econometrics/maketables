@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ETable(model_stats="r2")` split the string into the statistics "r" and "2"; a single string is now one statistic, as for `keep` and `drop`. Two statistics shown under the same label (e.g. via `model_stats_labels`) silently kept only the last row and now raise `ValueError`
 - Default `BTable` notes lower-cased everything after the first character, so user labels changed case (`labels={"state": "US State"}` gave "clustered on us state"), and several notes ended in a doubled period ("std. dev..", "robust standard errors..") or in none (fixed effects with clustered errors). `DTable`'s note likewise ended in "Std. Dev..". Labels now keep their case and each sentence ends with exactly one period
 - Fixed-effect rows in `ETable` showed "-" for every fixed effect of a pyfixest model with more than one (`y ~ x | f + g`, `csw0(f, g)`): pyfixest stores the fixed effects as `"f + g"`, and the presence check split that string on a bare `+`, leaving `"f "` and `" g"`
+- `ETable` moved the intercept to the last row even when `order` or `keep` placed it elsewhere (`order=['Intercept', 'x2', 'x1']` gave `x2, x1, Intercept`). The intercept now stays last only when `'Intercept'` is not listed in `keep` or `order`
 
 ## [0.2.0] - 2026-10-19
 
