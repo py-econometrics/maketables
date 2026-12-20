@@ -583,16 +583,15 @@ class ETable(MTable):
     ) -> tuple[pd.DataFrame, str]:
         lbcode = self.DEFAULT_LINEBREAK
 
-        # Tokens are recognized if any model provides them: models may come
-        # from different packages whose coef tables carry different columns.
         tidies = [self._extract_tidy_df(model) for model in models]
-        all_columns = list(dict.fromkeys(c for t in tidies for c in t.columns))
+        # Star formatting needs a p column even when no model reports p-values.
+        all_columns = {"p"}.union(*(t.columns for t in tidies))
         coef_fmt_elements, coef_fmt_title = _parse_coef_fmt(
-            coef_fmt, custom_stats, set(all_columns)
+            coef_fmt, custom_stats, all_columns
         )
 
         # Columns a model lacks become NaN, which formats as "-".
-        tidies = [t.reindex(columns=all_columns) for t in tidies]
+        tidies = [t.reindex(columns=sorted(all_columns)) for t in tidies]
 
         cols_per_model = []
         for i, tidy in enumerate(tidies):
@@ -636,8 +635,8 @@ class ETable(MTable):
                         formatted = formatted + stars
                     cell += formatted
                 else:
-                    # Literal character (parentheses, commas, etc.)
-                    cell += token
+                    # A known statistic can be missing from every model.
+                    cell += "-"
 
             # one column per model, indexed by 'Coefficient'
             df_i = pd.DataFrame({f"est{i + 1}": pd.Categorical(cell)}, index=tidy.index)
@@ -1015,26 +1014,17 @@ def _parse_coef_fmt(
         "t": "t-stats",
         "p": "p-value",
         "hr": "Hazard Ratio",
+        "hr_ci95l": "95% Hazard Ratio CI Lower",
+        "hr_ci95u": "95% Hazard Ratio CI Upper",
         "ci95l": "95% CI Lower",
         "ci95u": "95% CI Upper",
         "ci90l": "90% CI Lower",
         "ci90u": "90% CI Upper",
     }
 
-    # Build list of all valid tokens
-    # Priority: reserved > available columns > custom_stats
-    all_tokens: list[str] = reserved_tokens.copy()
-
-    if available_columns:
-        # Add tidy columns that aren't reserved
-        tidy_tokens = [
-            str(col) for col in available_columns if col not in reserved_tokens
-        ]
-        all_tokens.extend(tidy_tokens)
-
-    # Add custom stats last (lowest priority, already validated for conflicts)
-    all_tokens.extend(custom_elements)
-    token_strings: list[str] = [str(token) for token in all_tokens]
+    # Recognize built-in fields even if no fitted model supplies them.
+    tokens = set(title_map).union(map(str, available_columns), custom_elements)
+    token_strings = list(tokens)
     token_strings.sort(key=len, reverse=True)
 
     coef_fmt_elements = []
@@ -1131,7 +1121,12 @@ def _parse_coef_fmt(
             elif coef_fmt[i : i + 2] in ["\\(", "\\)", "\\[", "\\]"]:
                 escaped_char = coef_fmt[i + 1]
                 coef_fmt_elements.append(
-                    {"token": coef_fmt[i : i + 2], "format": None, "add_stars": False}
+                    {
+                        "token": coef_fmt[i : i + 2],
+                        "format": None,
+                        "add_stars": False,
+                        "literal": True,
+                    }
                 )
                 title_parts.append(escaped_char)
                 i += 2

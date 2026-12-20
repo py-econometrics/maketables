@@ -135,3 +135,26 @@ class TestCoefFmtParsing:
         tstat = get_extractor(fitted_model).coef_table(fitted_model)["t"].iloc[0]
         html = mt.ETable([fitted_model], coef_fmt="b:.3f (joint t:.2f)").make("html")
         assert f"(joint {tstat:.2f})" in html
+
+
+def test_missing_from_every_model(fitted_model):
+    table = mt.ETable(fitted_model, coef_fmt="b:.3f [ci90l:.3f, ci90u] hr")
+    expected = f"{fitted_model.coef()['x']:.3f} [-, -] -"
+    assert table.df.loc["coef"].loc["x"].iloc[0] == expected
+    assert expected in table.make("html")
+
+
+def test_optional_token_can_be_custom(fitted_model):
+    table = mt.ETable(
+        fitted_model,
+        coef_fmt=r"joint \[ci90l:.2f\]",
+        custom_stats={"ci90l": [[1.25] * len(fitted_model.coef())]},
+    )
+    assert table.df.loc["coef"].loc["x"].iloc[0] == r"joint \[1.25\]"
+
+
+def test_no_p_values_means_no_stars(monkeypatch, fitted_model):
+    tidy = get_extractor(fitted_model).coef_table(fitted_model).drop(columns="p")
+    monkeypatch.setattr(mt.ETable, "_extract_tidy_df", lambda _self, _model: tidy)
+    table = mt.ETable(fitted_model, coef_fmt="b:.3f* (p)")
+    assert table.df.loc["coef"].loc["x"].iloc[0] == f"{tidy.loc['x', 'b']:.3f} (-)"
