@@ -242,45 +242,56 @@ class StataResultWrapper:
         return stata_name
 
     @staticmethod
-    def _reported_intervals(
-        table: np.ndarray, coefficients: np.ndarray
+    def _reported_statistics(
+        names: list[str], coefficients: np.ndarray
     ) -> dict[str, list[float]]:
-        """Read only the bounds reported on the same scale as e(b)."""
+        """Read inference only from a matching, untransformed Stata table."""
+        if not names or len(names) != len(coefficients):
+            return {}
         try:
-            from sfi import Matrix, Missing, Scalar  # ty: ignore[unresolved-import]
+            from sfi import Matrix, Missing  # ty: ignore[unresolved-import]
 
-            level = Scalar.getValue("r(level)")
-            if level not in (90, 95):
-                return {}
             # r() can be replaced independently of the current estimation.
+            table = np.asarray(Matrix.get("r(table)"), dtype=float)
             rows = Matrix.getRowNames("r(table)")
-            names = Matrix.getColNames("e(b)")
             if (
-                not names
-                or len(names) != len(coefficients)
-                or names != Matrix.getColNames("r(table)")
+                names != Matrix.getColNames("r(table)")
+                or table.shape != (len(rows), len(names))
+                or len(set(rows)) != len(rows)
                 or not np.array_equal(table[rows.index("b")], coefficients)
                 or ("eform" in rows and table[rows.index("eform")].any())
             ):
                 return {}
-            return {
-                f"ci{int(level)}{suffix}": [
-                    np.nan if Missing.isMissing(float(x)) else float(x)
-                    for x in table[rows.index(row)]
-                ]
-                for suffix, row in (("l", "ll"), ("u", "ul"))
-            }
         except (ImportError, ValueError, TypeError, IndexError, KeyError):
-            # Some estimation commands omit the level or the interval rows.
             return {}
+
+        fields = {"se": "se", "t": "t" if "t" in rows else "z", "p": "pvalue"}
+        if "ll" in rows and "ul" in rows:
+            try:
+                from sfi import Scalar  # ty: ignore[unresolved-import]
+
+                level = Scalar.getValue("r(level)")
+            except (ImportError, ValueError, TypeError, KeyError):
+                level = None
+            if level in (90, 95):
+                fields[f"ci{int(level)}l"] = "ll"
+                fields[f"ci{int(level)}u"] = "ul"
+        return {
+            key: [
+                np.nan if Missing.isMissing(float(x)) else float(x)
+                for x in table[rows.index(row)]
+            ]
+            for key, row in fields.items()
+            if row in rows
+        }
 
     @staticmethod
     def _extract_coefficients(
         formulaic_names: bool = True, use_var_labels: bool = True
     ) -> pd.DataFrame:
-        """Extract coefficient table from Stata's e(b)/e(V) matrices via sfi."""
+        """Extract coefficient table from Stata's e(b) and r(table) matrices via sfi."""
         try:
-            from sfi import Matrix  # ty: ignore[unresolved-import]
+            from sfi import Matrix, Missing  # ty: ignore[unresolved-import]
 
             # Extract coefficient values using sfi.Matrix (more robust)
             b_matrix = Matrix.get("e(b)")
@@ -294,53 +305,19 @@ class StataResultWrapper:
                 else np.array(b_matrix).flatten()
             )
 
-            intervals = {}
-            # Try to extract complete coefficient table directly from Stata's r(table)
-            # This contains coefficients, standard errors, t-stats, p-values, etc.
-            try:
-                r_table = Matrix.get("r(table)")
-                if r_table is not None and len(r_table) >= 4:
-                    table_array = np.array(r_table)
-                    # r(table) structure: [coeffs, std_errors, t_stats, p_values, ...]
-                    std_errors = table_array[1, :]  # Row 1: standard errors
-                    t_stats = table_array[2, :]  # Row 2: t-statistics (from Stata)
-                    p_values = table_array[3, :]  # Row 3: p-values (from Stata)
-                else:
-                    raise ValueError(
-                        "r(table) not available, falling back to manual calculation"
-                    )
-            except Exception:
-                # Fallback: calculate from variance-covariance matrix
-                vcov_matrix = Matrix.get("e(V)")
-                if vcov_matrix is not None and len(vcov_matrix) > 0:
-                    vcov_array = np.array(vcov_matrix)
-                    std_errors = np.sqrt(np.diag(vcov_array))
-                    # Calculate t-statistics manually
-                    t_stats = coef_vals / std_errors
-                    # Use normal approximation for p-values
-                    # (Stata default for large samples)
-                    from scipy.stats import norm
-
-                    p_values = 2 * (1 - norm.cdf(np.abs(t_stats)))
-                else:
-                    std_errors = t_stats = p_values = None
-            else:
-                intervals = StataResultWrapper._reported_intervals(
-                    table_array, coef_vals
-                )
-
-            df = pd.DataFrame({"b": coef_vals})
-            for key, values in (("se", std_errors), ("t", t_stats), ("p", p_values)):
-                if values is not None:
-                    df[key] = values
-            for key in ("ci95l", "ci95u", "ci90l", "ci90u"):
-                df[key] = intervals.get(key, np.nan)
-
-            # Filter reference categories once for all statistics and bounds.
             try:
                 names = Matrix.getColNames("e(b)")
-            except ValueError:
+            except (ValueError, KeyError):
                 names = []
+            reported = StataResultWrapper._reported_statistics(names, coef_vals)
+            df = pd.DataFrame({"b": coef_vals})
+            for key in ("se", "t", "p", "ci95l", "ci95u", "ci90l", "ci90u"):
+                df[key] = reported.get(key, np.nan)
+
+            # Stata encodes missing values as finite numbers, including in e(b).
+            df.loc[df["b"].map(Missing.isMissing), :] = np.nan
+
+            # Filter reference categories once for all statistics and bounds.
             if names and len(names) == len(df):
                 keep = [
                     i for i, name in enumerate(names) if not re.search(r"\d+b\.", name)
