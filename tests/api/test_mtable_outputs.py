@@ -278,6 +278,22 @@ def test_save_default_path_without_file_name(
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
 
 
+def test_save_bare_name_uses_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    table = _table(default_paths=None)
+    table.save(type="tex", file_name="results.tex", show=False)
+    assert (tmp_path / "results.tex").read_text() == table.make(type="tex")
+    with pytest.raises(ValueError, match="already exists"):
+        table.save(type="tex", file_name="results.tex", show=False)
+
+
+def test_save_absolute_name_overrides_default_directory(tmp_path):
+    target = tmp_path / "results.tex"
+    table = _table(default_paths=str(tmp_path / "other"))
+    table.save("tex", str(target), show=False)
+    assert target.read_text() == table.make(type="tex")
+
+
 def test_save_respects_default_replace_class_attribute(tmp_path, monkeypatch):
     target = tmp_path / "x.tex"
     target.write_text("old")

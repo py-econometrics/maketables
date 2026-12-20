@@ -516,9 +516,11 @@ class MTable:
         Parameters
         ----------
         type : str, optional
-            Output type to save ("tex", "docx", "html"). Default is 'html'.
+            Output type to save ("tex", "typst", "docx", "html"). Default is 'html'.
         file_name : str, optional
-            Path to save the file. If None, uses DEFAULT_SAVE_PATH[type]/tab_label.
+            Relative paths use the configured output directory, or the current
+            directory if none is set. If omitted, the output directory and
+            tab_label are required. Names without an extension get the file type.
         show : bool, optional
             If True, also returns the table as a GT object for display. Default True.
         replace : bool, optional
@@ -540,45 +542,36 @@ class MTable:
             raise ValueError(
                 "types must be either " + ", ".join(self.ADMISSIBLE_SAVE_TYPES)
             )
+        directory = self.default_paths.get(type)
         if file_name is None:
             if self.tab_label is None:
                 raise ValueError("tab_label must be provided if file_name is None")
-            if self.default_paths.get(type) is None:
+            if directory is None:
                 raise ValueError(
                     f"Default path for type {type} has to be set if file_name is None"
                 )
             file_name = self.tab_label
         if not os.path.splitext(file_name)[1]:
-            # if file_name does not have an extension, add the extension
             file_name += f".{type}"
-        if self.default_paths.get(type) is not None and not os.path.isabs(file_name):
-            # if file_name is not an absolute path, and default path is set,
-            # then add default path to file_name
-            file_name = os.path.join(self.default_paths.get(type, ""), file_name)
+        path = Path(directory or ".") / file_name
         if replace is None:
             replace = self.DEFAULT_REPLACE
-        if not replace and file_name is not None and os.path.exists(file_name):
-            # when replace is False, check if file exists & abort if it does
+        if not replace and path.exists():
             raise ValueError(
-                f"File {file_name} already exists. Set replace=True or use "
+                f"File {path} already exists. Set replace=True or use "
                 "class parameter DEFAULT_REPLACE=True to replace the file."
             )
-        if not (
-            isinstance(file_name, str) and os.path.isdir(os.path.dirname(file_name))
-        ):
-            raise ValueError(f"{file_name} is not a valid path.")
+        if not path.parent.is_dir():
+            raise ValueError(f"{path} is not a valid path.")
         if type == "tex":
-            with open(file_name, "w") as f:
-                f.write(self._output_tex(**kwargs))  # Write the latex code to a file
+            path.write_text(self._output_tex(**kwargs))
         elif type == "typst":
-            with open(file_name, "w") as f:
-                f.write(self._output_typst(**kwargs))  # Write the typst code to a file
+            path.write_text(self._output_typst(**kwargs))
         elif type == "docx":
-            document = self._output_docx(file_name=file_name, **kwargs)
-            document.save(file_name)
+            document = self._output_docx(file_name=str(path), **kwargs)
+            document.save(str(path))
         else:
-            with open(file_name, "w") as f:
-                f.write(self._output_gt(**kwargs).as_raw_html())
+            path.write_text(self._output_gt(**kwargs).as_raw_html())
         if show:
             return self._output_gt(**kwargs)
         return None
