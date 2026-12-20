@@ -40,6 +40,58 @@ from .symbols import translate_symbols
 #       specified, use default_path to update the file_path
 
 
+_GT_GROUP_HEADING_RE = re.compile(
+    r'(<th\b[^>]*\bclass="[^"]*\bgt_group_heading\b[^"]*"[^>]*>).*?(</th>)',
+    re.DOTALL,
+)
+_GT_SOURCENOTE_CSS_RE = re.compile(
+    r"(\.gt_sourcenote\s*\{[^}]*?\btext-align\s*:\s*)(?:left|right|center|justify)(\s*;)",
+)
+_GT_SOURCENOTE_TD_RE = re.compile(
+    r'(<td\b[^>]*\bclass="[^"]*\bgt_sourcenote\b[^"]*"[^>]*)(>)',
+)
+_VALID_GT_NOTES_ALIGNS = frozenset({"left", "center", "right", "justify"})
+
+
+def _strip_hidden_gt_group_headings(html_output: str) -> str:
+    """Remove text from ``gt_group_heading`` cells when ``rgroup_display=False``.
+
+    Keeping the empty ``<th>`` preserves ``great_tables`` row-group borders
+    while preventing internal group names (e.g. ``coef``, ``fe``, ``stats``)
+    from leaking in HTML viewers that strip ``<style>`` tags.
+    """
+    return _GT_GROUP_HEADING_RE.sub(r"\1\2", html_output)
+
+
+def _apply_gt_source_notes_align(html_output: str, align: str) -> str:
+    """Apply horizontal text alignment to Great Tables source notes.
+
+    Updates both the ``.gt_sourcenote`` CSS rule and an inline ``style``
+    attribute on each ``<td class="gt_sourcenote">`` so alignment holds even
+    when an HTML viewer strips ``<style>`` blocks.
+    """
+    out = _GT_SOURCENOTE_CSS_RE.sub(rf"\1{align}\2", html_output)
+
+    def _add_inline_align(match: re.Match[str]) -> str:
+        prefix, close = match.group(1), match.group(2)
+        if re.search(r'\bstyle\s*=\s*"', prefix):
+
+            def _append_style(m: re.Match[str]) -> str:
+                existing = m.group(2).rstrip("; ")
+                return f"{m.group(1)}{existing}; text-align: {align};{m.group(3)}"
+
+            updated = re.sub(
+                r'(\bstyle\s*=\s*")([^"]*)(")',
+                _append_style,
+                prefix,
+                count=1,
+            )
+            return f"{updated}{close}"
+        return f'{prefix} style="text-align: {align};"{close}'
+
+    return _GT_SOURCENOTE_TD_RE.sub(_add_inline_align, out)
+
+
 def _tex_linebreaks(text: str) -> str:
     r"""Convert newlines to LaTeX line breaks (\\).
 
@@ -236,6 +288,7 @@ class MTable:
         # sizes override this
         "table_font_size_all": "16px",
         "source_notes_font_size": "10px",
+        "source_notes_align": "justify",  # left | center | right | justify
         # Standard tab_options parameters
         "data_row_padding": "2px",
         "column_labels_padding": "2px",
@@ -2047,7 +2100,20 @@ class MTable:
             "table_width",
             "first_col_width",
             "table_font_size_all",
+            "source_notes_align",
         }
+        notes_align = s.get("source_notes_align")
+        if notes_align is not None:
+            notes_align_str = str(notes_align).strip().lower()
+            if notes_align_str not in _VALID_GT_NOTES_ALIGNS:
+                valid_opts = ", ".join(sorted(_VALID_GT_NOTES_ALIGNS))
+                msg = (
+                    f"Invalid source_notes_align {notes_align!r}. "
+                    f"Expected one of: {valid_opts}."
+                )
+                raise ValueError(msg)
+        else:
+            notes_align_str = None
         tab_options_dict = {k: v for k, v in s.items() if k not in special_params}
 
         # Add required defaults
@@ -2082,6 +2148,10 @@ class MTable:
 
         # Apply symbol translation to the final HTML output
         html_output = gt.as_raw_html()
+        if not self.rgroup_display:
+            html_output = _strip_hidden_gt_group_headings(html_output)
+        if notes_align_str is not None:
+            html_output = _apply_gt_source_notes_align(html_output, notes_align_str)
         translated_html = self._translate_symbols(html_output, "html")
 
         # Create a new GT object with the translated HTML

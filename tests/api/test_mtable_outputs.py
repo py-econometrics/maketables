@@ -60,11 +60,26 @@ def test_text_formats_contain_caption_notes_and_cells(fmt, grouped, spanners):
         assert "Hours" in out
 
 
-@pytest.mark.parametrize("fmt", ["tex", "typst"])
+@pytest.mark.parametrize("fmt", ["tex", "typst", "html"])
 def test_rgroup_display_off_hides_group_names(fmt):
     out = _table(grouped=True, rgroup_display=False).make(type=fmt)
     assert "Coefs" not in out
     assert "Stats" not in out
+
+
+def test_gt_source_notes_align_default_and_override():
+    html_default = _table(grouped=True).make(type="html")
+    assert "text-align: justify;" in html_default
+
+    html_left = _table(grouped=True).make(
+        type="html", gt_style={"source_notes_align": "left"}
+    )
+    assert 'style="text-align: left;"' in html_left
+
+    with pytest.raises(ValueError, match="Invalid source_notes_align"):
+        _table(grouped=True).make(
+            type="html", gt_style={"source_notes_align": "diagonal"}
+        )
 
 
 @pytest.mark.parametrize("sep", ["tb", "t", "b", ""])
