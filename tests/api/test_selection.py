@@ -60,12 +60,13 @@ def two_regressor_model(simple_df):
 @pytest.mark.parametrize(
     ("table_kwargs", "expected_rows"),
     [
-        # Intercept named by the user: its position is honored.
         ({"order": ["Intercept", "x2", "x"]}, ["Intercept", "x2", "x"]),
         ({"order": ["x2", "Intercept"]}, ["x2", "Intercept", "x"]),
         ({"keep": ["Intercept", "^x$"]}, ["Intercept", "x"]),
         ({"keep": ["Intercept", "x"], "exact_match": True}, ["Intercept", "x"]),
-        # Intercept not named: it still goes last.
+        ({"keep": ["^Intercept$", "^x$"]}, ["Intercept", "x"]),
+        # The first pattern already selected every coefficient.
+        ({"keep": [".*", "Intercept"]}, ["x", "x2", "Intercept"]),
         ({}, ["x", "x2", "Intercept"]),
         ({"order": ["x2"]}, ["x2", "x", "Intercept"]),
         ({"keep": ".*"}, ["x", "x2", "Intercept"]),

@@ -96,6 +96,18 @@ def test_docx_notes_none_matches_empty_notes():
     assert cells(with_none) == cells(with_empty)
 
 
+def test_etable_docx_notes(fitted_model):
+    def note(**kwargs):
+        doc = mt.ETable(fitted_model, **kwargs).make(type="docx")
+        return doc.tables[0].rows[-1].cells[0].text
+
+    default = note()
+    assert "Significance levels" in default
+    assert note(notes="") == default
+    assert note(notes=None) == ""
+    assert note(notes="Source: Census") == "Source: Census"
+
+
 def test_gt_output_has_caption_notes_and_groups():
     html = _table(grouped=True, spanners=True).make(type="html")
     assert "My caption" in html
@@ -276,6 +288,22 @@ def test_save_default_path_without_file_name(
         t.save(type_, show=False, replace=True)
         assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [f"tab1.{type_}"]
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+
+def test_save_bare_name_uses_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    table = _table(default_paths=None)
+    table.save(type="tex", file_name="results.tex", show=False)
+    assert (tmp_path / "results.tex").read_text() == table.make(type="tex")
+    with pytest.raises(ValueError, match="already exists"):
+        table.save(type="tex", file_name="results.tex", show=False)
+
+
+def test_save_absolute_name_overrides_default_directory(tmp_path):
+    target = tmp_path / "results.tex"
+    table = _table(default_paths=str(tmp_path / "other"))
+    table.save("tex", str(target), show=False)
+    assert target.read_text() == table.make(type="tex")
 
 
 def test_save_respects_default_replace_class_attribute(tmp_path, monkeypatch):
