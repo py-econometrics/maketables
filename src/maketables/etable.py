@@ -53,8 +53,9 @@ class ETable(MTable):
         Stars syntax: 'b*' (stars after unformatted b), 'b:.3f*' (stars
         after formatted b).
         Default ETable.DEFAULT_COEF_FMT = "b:.3f* \n (se:.3f)".
-    model_stats : list[str], optional
-        Bottom panel statistics to display (order is kept). Examples:
+    model_stats : list[str] | str, optional
+        Bottom panel statistics to display (order is kept); a single string is
+        one statistic. Examples:
         'N', 'r2', 'adj_r2', 'r2_within', 'se_type'. If None, defaults to
         ETable.DEFAULT_MODEL_STATS (currently ['N','r2']).
     model_stats_labels : dict[str, str], optional
@@ -84,6 +85,8 @@ class ETable(MTable):
         Any coefficients not in the list will appear at the end in their original order.
         This is applied after keep/drop filtering.
         Example: order=['age', 'female', 'education'] will place these first.
+        The intercept is shown last unless 'Intercept' is listed in keep or
+        order, in which case that position is used.
     feorder : list[str], optional
         Explicit order for fixed effects rows. Provide a list of fixed effect names
         to specify their display order. Any fixed effects not in the list will appear
@@ -194,7 +197,7 @@ class ETable(MTable):
         *,
         signif_code: list | None = None,
         coef_fmt: str | None = None,
-        model_stats: list[str] | None = None,
+        model_stats: list[str] | str | None = None,
         model_stats_labels: dict[str, str] | None = None,
         custom_stats: dict | None = None,
         custom_model_stats: dict | None = None,
@@ -246,8 +249,11 @@ class ETable(MTable):
         drop = [] if drop is None else drop
 
         # --- checks  ---
-        if not (isinstance(signif_code, list) and len(signif_code) == 3):
-            raise ValueError("signif_code must be a list of three p-value cutoffs.")
+        if not (isinstance(signif_code, list) and len(signif_code) in (0, 3)):
+            raise ValueError(
+                "signif_code must be a list of three p-value cutoffs, or an "
+                "empty list to disable significance stars."
+            )
         if signif_code:
             if not all(0 < i < 1 for i in signif_code):
                 raise ValueError("signif_code values must be between 0 and 1.")
@@ -336,7 +342,9 @@ class ETable(MTable):
             except Exception:
                 # If anything goes wrong, fall back to defaults
                 model_stats = list(self.DEFAULT_MODEL_STATS)
-        model_stats = list(model_stats)
+        model_stats = (
+            [model_stats] if isinstance(model_stats, str) else list(model_stats)
+        )
         if not all(isinstance(s, str) for s in model_stats):
             raise TypeError("model_stats must be a list of strings.")
         if len(model_stats) != len(set(model_stats)):
@@ -396,7 +404,7 @@ class ETable(MTable):
         if notes == "":
             note_parts = []
             # Only add significance levels explanation if format string contains stars
-            if "*" in coef_fmt:
+            if "*" in coef_fmt and signif_code:
                 note_parts.append(
                     f"Significance levels: * p < {signif_code[2]}, "
                     f"** p < {signif_code[1]}, *** p < {signif_code[0]}."
@@ -406,12 +414,12 @@ class ETable(MTable):
             # Remove line breaks from notes "\n"
             notes = notes.replace("\n", " ")
 
+        kwargs.setdefault("rgroup_display", False)
         super().__init__(
             res_all,
             notes=notes,
             caption=caption,
             tab_label=tab_label,
-            rgroup_display=False,
             **kwargs,
         )
 
@@ -538,6 +546,13 @@ class ETable(MTable):
             pass
         return merged
 
+    @staticmethod
+    def _split_fixef_string(fx: str | None) -> list[str]:
+        # pyfixest stores "f + g" (with spaces), linearmodels "entity+time".
+        if not fx or fx == "0":
+            return []
+        return [x for x in re.split(r"\s*\+\s*", fx) if x]
+
     def _collect_fixef_list(
         self, models: list[Any], show_fe: bool, feorder: list[str] | None = None
     ) -> list[str]:
@@ -545,10 +560,7 @@ class ETable(MTable):
             return []
         fixef_list: list[str] = []
         for m in models:
-            fx = self._extract_fixef_string(m)
-            if fx and fx != "0":
-                fixef_list += re.split(r"\s*\+\s*", fx)
-        fixef_list = [x for x in fixef_list if x]
+            fixef_list += self._split_fixef_string(self._extract_fixef_string(m))
 
         # Apply optional ordering if provided via feorder parameter
         if feorder is not None:
@@ -659,8 +671,8 @@ class ETable(MTable):
                 res[c] = col.cat.add_categories([""])
             res[c] = res[c].fillna("")
 
-        # move intercept to bottom
-        if "Intercept" in res.index:
+        # move intercept to bottom, unless the user positioned it via keep/order
+        if "Intercept" in res.index and "Intercept" not in [*keep, *order]:
             order = [ix for ix in res.index if ix != "Intercept"] + ["Intercept"]
             res = res.loc[order]
 
@@ -688,12 +700,9 @@ class ETable(MTable):
         for fx in fixef_list:
             row = []
             for m in models:
-                fx_str = self._extract_fixef_string(m) or ""
-                has = (
-                    (fx_str != "")
-                    and (fx in fx_str.split("+"))
-                    and not getattr(m, "_use_mundlak", False)
-                )
+                has = fx in self._split_fixef_string(
+                    self._extract_fixef_string(m)
+                ) and not getattr(m, "_use_mundlak", False)
                 row.append(
                     self.DEFAULT_FE_MARKER[0] if has else self.DEFAULT_FE_MARKER[1]
                 )
@@ -733,8 +742,19 @@ class ETable(MTable):
             # Fall back to ETable's canonical defaults
             return self.DEFAULT_STAT_LABELS.get(k, k)
 
+        labels = [label_of(k) for k in stat_keys]
+        for label in labels:
+            if labels.count(label) > 1:
+                keys = [
+                    k for k, lab in zip(stat_keys, labels, strict=True) if lab == label
+                ]
+                raise ValueError(
+                    f"model_stats {keys} have the same label {label!r}; "
+                    "give them distinct model_stats_labels."
+                )
         rows = {
-            label_of(k): [self._extract_stat(m, k) for m in models] for k in stat_keys
+            label: [self._extract_stat(m, k) for m in models]
+            for k, label in zip(stat_keys, labels, strict=True)
         }
         builtin_df = (
             pd.DataFrame.from_dict(rows, orient="index") if rows else pd.DataFrame()
