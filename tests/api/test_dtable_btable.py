@@ -269,29 +269,22 @@ class TestBTable:
         )
         return float(t.df.iloc[0, -1])
 
-    @pytest.mark.parametrize("fixed_effects", [["fe"], ["fe", "fe2"]])
-    def test_fixed_effects_joint_test(self, fixed_effects):
-        """With fixed effects there is no intercept, so the joint test must use the
-        group coefficients by name; compare with dummy-variable OLS.
-        """
+    @pytest.mark.parametrize("n_groups", [2, 3])
+    @pytest.mark.parametrize("fixed_effects", [[], ["fe"], ["fe", "fe2"]])
+    def test_group_test_against_dummy_variable_ols(self, n_groups, fixed_effects):
+        """Compare absorbed effects with explicit indicators in statsmodels."""
         smf = pytest.importorskip("statsmodels.formula.api")
-        frame = self._fe_data(3)
-        dummies = " + ".join(f"C({fe})" for fe in fixed_effects)
-        ols = smf.ols(f"v ~ C(g) + {dummies}", frame).fit()
-        wald = ols.wald_test("C(g)[T.b] = 0, C(g)[T.c] = 0", scalar=True, use_f=False)
+        frame = self._fe_data(n_groups)
+        terms = ["C(g)", *(f"C({fe})" for fe in fixed_effects)]
+        ols = smf.ols("v ~ " + " + ".join(terms), frame).fit()
+        if n_groups == 2:
+            expected = ols.pvalues["C(g)[T.b]"]
+        else:
+            expected = ols.wald_test(
+                "C(g)[T.b] = 0, C(g)[T.c] = 0", scalar=True, use_f=False
+            ).pvalue
         assert self._btable_p(frame, fixed_effects) == pytest.approx(
-            float(wald.pvalue), rel=1e-6, abs=1e-10
-        )
-
-    @pytest.mark.parametrize("fixed_effects", [["fe"], ["fe", "fe2"]])
-    def test_fixed_effects_two_groups(self, fixed_effects):
-        """Two groups with fixed effects: the t-test p-value of the group dummy."""
-        smf = pytest.importorskip("statsmodels.formula.api")
-        frame = self._fe_data(2)
-        dummies = " + ".join(f"C({fe})" for fe in fixed_effects)
-        ols = smf.ols(f"v ~ C(g) + {dummies}", frame).fit()
-        assert self._btable_p(frame, fixed_effects) == pytest.approx(
-            float(ols.pvalues["C(g)[T.b]"]), rel=1e-6
+            float(expected), rel=1e-6, abs=1e-10
         )
 
     def test_hide_stats_notes(self, df):

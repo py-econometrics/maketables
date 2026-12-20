@@ -23,8 +23,10 @@ class BTable(DTable):
     Balancing table: descriptive stats by group + per-variable p-values.
 
     Inherits DTable to build the stats table, then adds a 'p-value' column:
-    - For 2 groups: p-value of the single group indicator (t test).
-    - For >2 groups: joint Wald test that all group indicators are zero.
+    For each variable, BTable fits a pyfixest regression on group indicators.
+    It reports the indicator's t-test p-value for two groups and a joint
+    chi-square Wald test for more groups. Fixed effects adjust the tests
+    only. The displayed group summaries use the original observations.
     You can add fixed_effects and specify the `vcov` option, for instance
     to implement clustering (see pyfixest documentation).
 
@@ -182,22 +184,14 @@ class BTable(DTable):
                 feols_vcov = cast("PyfixestVcov | dict[str, str]", vcov)
                 model: Any = pf.feols(formula, data=block_df, vcov=feols_vcov)
 
-                # Select the group indicators by name: with fixed effects the
-                # model has no intercept, so they are not "every coefficient
-                # after the first".
-                group_idx = [
-                    j
-                    for j, name in enumerate(model._coefnames)
-                    if str(name).startswith(f"{pvalue_group}::")
-                ]
+                # Only group indicators and an optional intercept enter this
+                # regression. Indicator names vary across pyfixest versions.
+                names = model.coef().index
+                group_idx = np.flatnonzero(names != "Intercept")
                 if len(group_idx) == 1:
-                    # p-value of the single group indicator
-                    pval = float(model._pvalue[group_idx[0]])
+                    pval = float(model.pvalue().iloc[group_idx[0]])
                 else:
-                    # Joint test of all group indicators
-                    R = np.zeros((len(group_idx), model._k))
-                    for row, j in enumerate(group_idx):
-                        R[row, j] = 1
+                    R = np.eye(len(names))[group_idx]
                     q = np.zeros(len(group_idx))
                     pval = float(model.wald_test(R, q, distribution="chi2").pvalue)
 
