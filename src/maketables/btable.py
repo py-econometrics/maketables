@@ -65,8 +65,9 @@ class BTable(DTable):
         If True and balanced N, show a single counts row at bottom. Default False.
     observed : bool
         Only consider observed categories when grouping. Default False.
-    notes : str
-        Custom notes. If "", a default is generated mentioning stats/SE/FE.
+    notes : str | None, optional
+        Omit notes or pass "" to generate notes from the table settings.
+        Pass None to suppress notes or a nonempty string for a custom note.
     kwargs : dict
         Passed through to DTable/MTable (e.g., caption, tab_label, rgroup_display).
     """
@@ -89,7 +90,7 @@ class BTable(DTable):
         hide_stats: bool = False,
         counts_row_below: bool = False,
         observed: bool = False,
-        notes: str = "",
+        notes: str | None = "",
         **kwargs: Any,
     ) -> None:
         if not HAS_PYFIXEST:
