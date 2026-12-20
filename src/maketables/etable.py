@@ -32,6 +32,9 @@ class ETable(MTable):
         containers (e.g., pyfixest's FixestMulti). Supported packages are
         automatically detected via registered extractors (see extractors.py).
         Built-in support: pyfixest, statsmodels, linearmodels.
+        For statsmodels MNLogit, each non-reference outcome gets a column
+        labeled against the reference outcome. Columns share a model number.
+        Model statistics appear once, under the first comparison.
     signif_code : list[float], optional
         Three ascending p-value cutoffs for significance stars, default
         ETable.DEFAULT_SIGNIF_CODE = [0.01, 0.05, 0.10]. Pass an empty list
@@ -64,6 +67,7 @@ class ETable(MTable):
         Custom per-coefficient values to splice into coef cells via coef_fmt.
         Shape: {key: list_of_per_model_lists}, where for each key in coef_fmt,
         custom_stats[key][i] is a list aligned to model i's coefficient index.
+        For MNLogit, supply predictors in order within each successive comparison.
     custom_model_stats : dict, optional
         Additional bottom rows. Shape: {'Row label': [val_m1, val_m2, ...]}.
     stats_order : {"cs","sc","c","s",""}, optional
@@ -343,7 +347,7 @@ class ETable(MTable):
             raise ValueError("model_stats must not contain duplicate keys.")
 
         # --- build blocks (modular) ---
-        res, coef_fmt_title = self._build_coef_table(
+        res, coef_fmt_title, model_ids, comparisons = self._build_coef_table(
             models=models,
             coef_fmt=coef_fmt,
             signif_code=signif_code,
@@ -356,13 +360,15 @@ class ETable(MTable):
             cat_template=cat_template,
         )
 
+        # Model-level rows belong under the first column of each fit.
+        model_columns = res.columns[~pd.Index(model_ids).duplicated()]
         fe_df = self._build_fe_df(
             models=models,
             fixef_list=fixef_list,
             show_fe=show_fe,
             labels=labels,
             felabels=felabels,
-            like_columns=res.columns,
+            like_columns=model_columns,
         )
 
         model_stats_df = self._build_model_stats(
@@ -372,7 +378,7 @@ class ETable(MTable):
             custom_model_stats=custom_model_stats,
             stats_order=stats_order,
             like_index=res.index,
-            like_columns=res.columns,
+            like_columns=model_columns,
         )
 
         # --- assemble columns header (modular) ---
@@ -382,6 +388,21 @@ class ETable(MTable):
             head_order=head_order,
             n_models=len(models),
         )
+
+        if any(comparisons):
+            levels = (
+                header.to_list()
+                if isinstance(header, pd.MultiIndex)
+                else [(h,) for h in header]
+            )
+            header = pd.MultiIndex.from_tuples(
+                [
+                    (*levels[i], label)
+                    for i, label in zip(model_ids, comparisons, strict=True)
+                ]
+            )
+            fe_df = fe_df.reindex(columns=res.columns, fill_value="")
+            model_stats_df = model_stats_df.reindex(columns=res.columns, fill_value="")
 
         # --- assemble final df ---
         res_all = pd.concat([res, fe_df, model_stats_df], keys=["coef", "fe", "stats"])
@@ -471,7 +492,7 @@ class ETable(MTable):
     def _extract_tidy_df(self, model: Any) -> pd.DataFrame:
         df = self._get_extractor(model).coef_table(model)
         # enforce index name
-        if df.index.name != "Coefficient":
+        if not isinstance(df.index, pd.MultiIndex) and df.index.name != "Coefficient":
             df.index.name = "Coefficient"
         return df
 
@@ -580,7 +601,7 @@ class ETable(MTable):
         exact_match: bool,
         labels: dict[str, str],
         cat_template: str,
-    ) -> tuple[pd.DataFrame, str]:
+    ) -> tuple[pd.DataFrame, str, list[int], list[str]]:
         lbcode = self.DEFAULT_LINEBREAK
 
         # Get column names from first model to validate tokens
@@ -591,8 +612,10 @@ class ETable(MTable):
         )
 
         cols_per_model = []
+        model_ids = []
+        comparisons = []
         for i, model in enumerate(models):
-            tidy = self._extract_tidy_df(model)
+            tidy = first_tidy if i == 0 else self._extract_tidy_df(model)
             stars = self._compute_stars(tidy["p"], signif_code)
 
             cell = pd.Series("", index=tidy.index, dtype=object)
@@ -632,13 +655,22 @@ class ETable(MTable):
                     # Literal character (parentheses, commas, etc.)
                     cell += token
 
-            # one column per model, indexed by 'Coefficient'
-            df_i = pd.DataFrame({f"est{i + 1}": pd.Categorical(cell)}, index=tidy.index)
+            if cell.index.names == ["Comparison", "Coefficient"]:
+                # Preserve the fitted outcome and predictor order, including
+                # numeric categories whose labels sort differently as strings.
+                df_i = pd.DataFrame(
+                    {name: cell.xs(name) for name in cell.index.unique("Comparison")}
+                )
+                comparisons.extend(df_i.columns)
+            else:
+                df_i = cell.to_frame()
+                comparisons.append("")
+            model_ids.extend([i] * df_i.shape[1])
             df_i.index.name = "Coefficient"
-            cols_per_model.append(df_i)
+            cols_per_model.append(df_i.astype("category"))
 
         # align on coefficient names
-        res = pd.concat(cols_per_model, axis=1)
+        res = pd.concat(cols_per_model, axis=1, ignore_index=True)
         res.index.name = "Coefficient"
 
         # keep/drop ordering on the index (no reset)
@@ -671,7 +703,7 @@ class ETable(MTable):
             )
             res.index.name = "Coefficient"
 
-        return res, coef_fmt_title
+        return res, coef_fmt_title, model_ids, comparisons
 
     def _build_fe_df(
         self,

@@ -818,6 +818,13 @@ class StatsmodelsExtractor:
 
     def coef_table(self, model: Any) -> pd.DataFrame:
         """Extract coefficient table from statsmodels result with canonical tokens."""
+        fit = getattr(model, "model", None)
+        if _from_package(fit, "statsmodels"):
+            from statsmodels.discrete.discrete_model import MNLogit
+
+            if isinstance(fit, MNLogit):
+                return self._mnlogit_table(model)
+
         params = pd.Series(model.params)
         params.index.name = "Coefficient"
         se = pd.Series(getattr(model, "bse", np.nan), index=params.index)
@@ -872,6 +879,36 @@ class StatsmodelsExtractor:
         ]
         df = df[ordered]
 
+        return df
+
+    @staticmethod
+    def _mnlogit_table(result: Any) -> pd.DataFrame:
+        """Keep each outcome comparison separate from its predictor names."""
+        # The parameter columns are numbered from zero, but the first fitted
+        # comparison is category 1 against category 0 in statsmodels' mapping.
+        names = result.model._ynames_map
+        comparisons = [f"{names[j]} vs {names[0]}" for j in range(1, len(names))]
+        index = pd.MultiIndex.from_product(
+            [comparisons, result.model.exog_names], names=["Comparison", "Coefficient"]
+        )
+        # statsmodels stacks intervals by comparison, then by predictor.
+        # Formula fits return a two-level DataFrame, array fits a 3-D array.
+        df = pd.DataFrame(
+            {
+                key: np.asarray(values).ravel(order="F")
+                for key, values in (
+                    ("b", result.params),
+                    ("se", result.bse),
+                    ("t", result.tvalues),
+                    ("p", result.pvalues),
+                )
+            },
+            index=index,
+        )
+        for level, alpha in ((95, 0.05), (90, 0.10)):
+            df[[f"ci{level}l", f"ci{level}u"]] = np.asarray(
+                result.conf_int(alpha)
+            ).reshape(-1, 2)
         return df
 
     def depvar(self, model: Any) -> str:
