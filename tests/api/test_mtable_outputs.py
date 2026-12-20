@@ -368,6 +368,38 @@ def test_update_typst_defaults_and_errors(tmp_path):
         _table().update_typst(str(tmp_path / "nope" / "a.typ"))
 
 
+@pytest.mark.parametrize(
+    ("style", "text"),
+    [
+        ("Normal", "Table 3 summarizes the sample."),
+        ("Caption", "Figure 1: See Table 3."),
+    ],
+)
+def test_update_docx_preserves_unrelated_paragraph(tmp_path, style, text):
+    f = tmp_path / "doc.docx"
+    doc = Document()
+    paragraph = doc.add_paragraph(text, style=style)
+    paragraph.add_run(" Keep this sentence.").bold = True
+    doc.save(str(f))
+    _table(caption=None).update_docx(str(f))
+    before = Document(str(f)).paragraphs[0]._p.xml
+
+    _table(caption="Updated").update_docx(str(f), tab_num=1)
+
+    assert Document(str(f)).paragraphs[0]._p.xml == before
+
+
+def test_update_docx_preserves_caption_numbering(tmp_path):
+    f = tmp_path / "doc.docx"
+    _table(caption="Original").update_docx(str(f))
+    _table(caption="Updated").update_docx(str(f), tab_num=1)
+
+    caption = Document(str(f)).paragraphs[0]
+    assert caption.style.name == "Caption"
+    assert caption.runs[-1].text == ": Updated"
+    assert caption._p.xpath(".//w:instrText/text()") == [r"SEQ Table \* ARABIC"]
+
+
 def test_update_docx_creates_appends_and_replaces(tmp_path):
     f = tmp_path / "doc.docx"
     _table(caption="First").update_docx(str(f))
