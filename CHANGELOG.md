@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `BTable` with `fixed_effects` reported the wrong balance p-value: the joint test assumed the first coefficient was the intercept, which a fixed-effects model does not have, so it dropped the first group indicator (with two groups it raised `IndexError`). The test now excludes only the intercept when present. Several fixed effects are now joined with `+` (they were joined with `.`, which pyfixest rejects)
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
 - LaTeX output did not compile when a line after a line break started with `[`, e.g. `coef_fmt="b:.3f \n [t:.2f]"`: LaTeX read `\\ [...]` as the optional spacing argument of `\\`. Such lines are now emitted as `\\{}[...]` in cells, labels, row-group headers and notes ([#95](https://github.com/py-econometrics/maketables/issues/95))
 - `ETable(signif_code=[])` raised `ValueError` although the docstring documents an empty list as the way to disable significance stars. It now removes the stars and the significance-levels sentence from the default note
