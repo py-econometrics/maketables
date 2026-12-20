@@ -611,7 +611,7 @@ class ETable(MTable):
                     # Add coefficient (with stars if marked with *)
                     formatted = tidy["b"].apply(_format_number, format_spec=format_spec)
                     if add_stars:
-                        formatted = formatted + stars
+                        formatted = formatted + stars.where(tidy["b"].notna(), "")
                     cell += formatted
                 elif token == "\n":
                     cell += lbcode
@@ -632,7 +632,7 @@ class ETable(MTable):
                     )
                     # Add stars if marked with *
                     if add_stars:
-                        formatted = formatted + stars
+                        formatted = formatted + stars.where(tidy[token].notna(), "")
                     cell += formatted
                 else:
                     # A known statistic can be missing from every model.

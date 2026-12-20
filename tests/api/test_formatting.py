@@ -50,6 +50,19 @@ def test_coef_fmt_token_missing_from_one_model(
     assert pf_cell == f"{pf_b:.3f} [-, -]"
 
 
+@pytest.mark.parametrize("statsmodels_first", [False, True])
+def test_missing_token_has_no_stars(fitted_model, statsmodels_ols, statsmodels_first):
+    """A significant coefficient cannot give a missing interval bound stars."""
+    models = [fitted_model, statsmodels_ols]
+    if statsmodels_first:
+        models.reverse()
+    table = mt.ETable(models, coef_fmt="b* [ci90l:.3f*]")
+    row = table.df.loc["coef"].loc["x"]
+    pf_cell, sm_cell = row.iloc[::-1] if statsmodels_first else row
+    assert pf_cell.endswith("*** [-]")
+    assert sm_cell.endswith("***]")
+
+
 class TestCoefFmtParsing:
     """Tokens are whole words, and a format spec ends where it stops being valid."""
 
