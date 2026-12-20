@@ -96,6 +96,18 @@ def test_docx_notes_none_matches_empty_notes():
     assert cells(with_none) == cells(with_empty)
 
 
+def test_etable_docx_notes(fitted_model):
+    def note(**kwargs):
+        doc = mt.ETable(fitted_model, **kwargs).make(type="docx")
+        return doc.tables[0].rows[-1].cells[0].text
+
+    default = note()
+    assert "Significance levels" in default
+    assert note(notes="") == default
+    assert note(notes=None) == ""
+    assert note(notes="Source: Census") == "Source: Census"
+
+
 def test_gt_output_has_caption_notes_and_groups():
     html = _table(grouped=True, spanners=True).make(type="html")
     assert "My caption" in html

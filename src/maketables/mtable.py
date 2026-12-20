@@ -64,8 +64,9 @@ class MTable:
     ----------
     df : pd.DataFrame
         The data to display in the table.
-    notes : str, optional
-        Notes to display at the bottom of the table. Default is empty string.
+    notes : str | None, optional
+        Use a string for a custom note. Both None and the default empty string
+        leave the note text blank.
     caption : str, optional
         Table caption. Default is None.
     tab_label : str, optional
@@ -274,7 +275,7 @@ class MTable:
     def __init__(
         self,
         df: pd.DataFrame,
-        notes: str = DEFAULT_NOTES,
+        notes: str | None = DEFAULT_NOTES,
         caption: str | None = DEFAULT_CAPTION,
         tab_label: str | None = DEFAULT_TAB_LABEL,
         rgroup_sep: str = DEFAULT_RGROUP_SEP,

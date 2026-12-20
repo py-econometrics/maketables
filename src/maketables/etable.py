@@ -108,9 +108,10 @@ class ETable(MTable):
     felabels : dict, optional
         Custom labels for the fixed-effects rows; falls back to labels when
         not provided.
-    notes : str, optional
-        Table notes. If "", a default note with significance levels and the
-        coef cell format is generated.
+    notes : str | None, optional
+        Omit notes or pass "" to describe the coefficient format and any
+        significance stars automatically. Pass None to suppress the note
+        or a nonempty string to supply your own.
     model_heads : list[str] | list[list[str]], optional
         Optional model headers (e.g., country names). Pass a flat list (one
         entry per model) for a single header row, or a list of levels (each
@@ -211,7 +212,7 @@ class ETable(MTable):
         cat_template: str | None = None,
         show_fe: bool | None = None,
         felabels: dict | None = None,
-        notes: str = "",
+        notes: str | None = "",
         model_heads: list[str] | list[list[str]] | None = None,
         head_order: HeadOrder | None = None,
         caption: str | None = None,
