@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Statistics looked up on a model's `.model` could return methods: for statsmodels `RLM`, `deviance` printed `<bound method RLM.deviance ...>` in the table, and `ll` crashed `ETable` (and `supported_stats`/`inspect_model`) with `NotImplementedError` from `RLMResults.llf`. Methods are no longer treated as statistics, and a statistic whose property raises `NotImplementedError` is shown as missing
 - Passing `rgroup_display`, which the `ETable` and `BTable` docstrings list as a forwarded keyword, raised `TypeError: ... got multiple values for keyword argument 'rgroup_display'` in `ETable`, `DTable` and `BTable`. It now overrides the default (`False` for `ETable`; for `DTable`/`BTable`, shown only when `byrow` is set)
 - `ETable(model_stats="r2")` split the string into the statistics "r" and "2"; a single string is now one statistic, as for `keep` and `drop`. Two statistics shown under the same label (e.g. via `model_stats_labels`) silently kept only the last row and now raise `ValueError`
+- Default `BTable` notes lower-cased everything after the first character, so user labels changed case (`labels={"state": "US State"}` gave "clustered on us state"), and several notes ended in a doubled period ("std. dev..", "robust standard errors..") or in none (fixed effects with clustered errors). `DTable`'s note likewise ended in "Std. Dev..". Labels now keep their case and each sentence ends with exactly one period
 
 ## [0.2.0] - 2026-10-19
 
