@@ -389,15 +389,22 @@ def test_update_docx_preserves_unrelated_paragraph(tmp_path, style, text):
     assert Document(str(f)).paragraphs[0]._p.xml == before
 
 
-def test_update_docx_preserves_caption_numbering(tmp_path):
+@pytest.mark.parametrize("padding", ["", " "])
+def test_update_docx_preserves_caption_numbering(tmp_path, padding):
     f = tmp_path / "doc.docx"
     _table(caption="Original").update_docx(str(f))
+    sequence = padding + r"SEQ Table \* ARABIC" + padding
+    if padding:
+        doc = Document(str(f))
+        doc.paragraphs[0]._p.xpath(".//w:instrText")[0].text = sequence
+        doc.save(str(f))
+
     _table(caption="Updated").update_docx(str(f), tab_num=1)
 
     caption = Document(str(f)).paragraphs[0]
     assert caption.style.name == "Caption"
     assert caption.runs[-1].text == ": Updated"
-    assert caption._p.xpath(".//w:instrText/text()") == [r"SEQ Table \* ARABIC"]
+    assert caption._p.xpath(".//w:instrText/text()") == [sequence]
 
 
 def test_update_docx_creates_appends_and_replaces(tmp_path):

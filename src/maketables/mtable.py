@@ -662,7 +662,10 @@ class MTable:
                     if (
                         prev_par_element.tag == qn("w:p")
                         and prev_par_element.style == "Caption"
-                        and prev_par_element.xpath("w:r/w:instrText/text()")
+                        and [
+                            code.strip()
+                            for code in prev_par_element.xpath("w:r/w:instrText/text()")
+                        ]
                         == [_DOCX_TABLE_SEQUENCE]
                         and prev_par_element[-1].tag == qn("w:r")
                         and prev_par_element[-1].text.startswith(": ")
