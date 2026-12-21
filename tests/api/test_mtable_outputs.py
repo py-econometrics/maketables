@@ -74,6 +74,54 @@ def test_rgroup_sep_variants_render(fmt, sep):
     assert out is not None
 
 
+@pytest.mark.parametrize(
+    ("sep", "expected"),
+    [
+        (
+            "tb",
+            ["Coefs", "rule", "alpha", "beta", "rule", "Stats", "rule", "gamma", "d"],
+        ),
+        ("t", ["Coefs", "alpha", "beta", "rule", "Stats", "gamma", "d"]),
+        ("b", ["Coefs", "rule", "alpha", "beta", "Stats", "rule", "gamma", "d"]),
+        ("", ["Coefs", "alpha", "beta", "Stats", "gamma", "d"]),
+    ],
+)
+def test_tex_rgroup_sep_places_rules_like_typst(sep, expected):
+    """'t' rules above each row group but the first, 'b' below each group name."""
+    out = _table(grouped=True, rgroup_sep=sep).make(type="tex")
+    body = out.split("\\midrule\n", 1)[1].split("\\bottomrule")[0]
+    skeleton = []
+    for line in body.splitlines():
+        if line == "\\midrule":
+            skeleton.append("rule")
+        elif not line.startswith("\\addlinespace"):
+            skeleton.append(line.split(" ")[0].removeprefix("\\emph{").rstrip("}"))
+    assert skeleton == expected
+    typst = _table(grouped=True, rgroup_sep=sep).make(type="typst")
+    assert typst.count("0.03em") == skeleton.count("rule")
+
+
+def test_tex_default_dtable_rules_surround_group_names():
+    df = pd.DataFrame({"g": ["A", "A", "B", "B"], "x": [1, 3, 5, 7]})
+    out = mt.DTable(df, vars=["x"], byrow="g", stats=["mean"]).make(type="tex")
+    body = out.split(r"\toprule")[1].split(r"\bottomrule")[0]
+    assert [
+        line
+        for line in body.splitlines()
+        if line and not line.startswith(r"\addlinespace")
+    ] == [
+        r" & Mean \\",
+        r"\midrule",
+        r"\emph{A} \\",
+        r"\midrule",
+        r"x & 2.00 \\",
+        r"\midrule",
+        r"\emph{B} \\",
+        r"\midrule",
+        r"x & 6.00 \\",
+    ]
+
+
 def test_no_caption_no_notes():
     t = _table(caption=None, notes="", tab_label=None)
     assert "\\caption" not in t.make(type="tex")
