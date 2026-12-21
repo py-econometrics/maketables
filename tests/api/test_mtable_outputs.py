@@ -101,6 +101,27 @@ def test_tex_rgroup_sep_places_rules_like_typst(sep, expected):
     assert typst.count("0.03em") == skeleton.count("rule")
 
 
+def test_tex_default_dtable_rules_surround_group_names():
+    df = pd.DataFrame({"g": ["A", "A", "B", "B"], "x": [1, 3, 5, 7]})
+    out = mt.DTable(df, vars=["x"], byrow="g", stats=["mean"]).make(type="tex")
+    body = out.split(r"\toprule")[1].split(r"\bottomrule")[0]
+    assert [
+        line
+        for line in body.splitlines()
+        if line and not line.startswith(r"\addlinespace")
+    ] == [
+        r" & Mean \\",
+        r"\midrule",
+        r"\emph{A} \\",
+        r"\midrule",
+        r"x & 2.00 \\",
+        r"\midrule",
+        r"\emph{B} \\",
+        r"\midrule",
+        r"x & 6.00 \\",
+    ]
+
+
 def test_no_caption_no_notes():
     t = _table(caption=None, notes="", tab_label=None)
     assert "\\caption" not in t.make(type="tex")
