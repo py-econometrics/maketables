@@ -130,6 +130,32 @@ def test_no_caption_no_notes():
     assert not any(p.style.name == "Caption" for p in doc.paragraphs)
 
 
+@pytest.mark.parametrize("fmt", ["tex", "typst", "gt", "docx"])
+def test_notes_none_is_accepted_by_every_format(fmt):
+    assert _table(notes=None).make(type=fmt) is not None
+
+
+def test_docx_notes_none_matches_empty_notes():
+    def cells(doc):
+        return [[c.text for c in row.cells] for row in doc.tables[0].rows]
+
+    with_none = _table(notes=None).make(type="docx")
+    with_empty = _table(notes="").make(type="docx")
+    assert cells(with_none) == cells(with_empty)
+
+
+def test_etable_docx_notes(fitted_model):
+    def note(**kwargs):
+        doc = mt.ETable(fitted_model, **kwargs).make(type="docx")
+        return doc.tables[0].rows[-1].cells[0].text
+
+    default = note()
+    assert "Significance levels" in default
+    assert note(notes="") == default
+    assert note(notes=None) == ""
+    assert note(notes="Source: Census") == "Source: Census"
+
+
 def test_gt_output_has_caption_notes_and_groups():
     html = _table(grouped=True, spanners=True).make(type="html")
     assert "My caption" in html
@@ -295,6 +321,50 @@ def test_save_relative_name_joins_default_path(tmp_path):
     assert (tmp_path / "rel.tex").exists()
 
 
+@pytest.mark.parametrize("type_", ["tex", "typst", "html", "docx"])
+@pytest.mark.parametrize("trailing_sep", [True, False])
+def test_save_default_path_without_file_name(
+    tmp_path, monkeypatch, type_, trailing_sep
+):
+    # file_name=None: the file is <default path>/<tab_label>.<type>, whether the
+    # default path is relative or absolute and with or without a trailing "/".
+    (tmp_path / "out").mkdir()
+    monkeypatch.chdir(tmp_path)
+    sep = "/" if trailing_sep else ""
+    for default in ("out" + sep, str(tmp_path / "out") + sep):
+        t = _table(default_paths=default, tab_label="tab1")
+        t.save(type_, show=False, replace=True)
+        assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [f"tab1.{type_}"]
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+
+
+def test_save_bare_name_uses_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    table = _table(default_paths=None)
+    table.save(type="tex", file_name="results.tex", show=False)
+    assert (tmp_path / "results.tex").read_text() == table.make(type="tex")
+    with pytest.raises(ValueError, match="already exists"):
+        table.save(type="tex", file_name="results.tex", show=False)
+
+
+def test_save_absolute_name_overrides_default_directory(tmp_path):
+    target = tmp_path / "results.tex"
+    table = _table(default_paths=str(tmp_path / "other"))
+    table.save("tex", str(target), show=False)
+    assert target.read_text() == table.make(type="tex")
+
+
+def test_save_respects_default_replace_class_attribute(tmp_path, monkeypatch):
+    target = tmp_path / "x.tex"
+    target.write_text("old")
+    monkeypatch.setattr(MTable, "DEFAULT_REPLACE", True)
+    _table().save("tex", str(target), show=False)
+    assert target.read_text() != "old"
+    target.write_text("old")
+    with pytest.raises(ValueError, match="already exists"):
+        _table().save("tex", str(target), show=False, replace=False)
+
+
 def test_save_errors(tmp_path):
     with pytest.raises(ValueError, match="types must be"):
         _table().save(type="pdf", file_name="x")
@@ -352,6 +422,34 @@ def test_update_tex_appends_with_spacing(tmp_path):
     f.write_text("text\n")
     _table(tab_label="tab:b").update_tex(str(f))
     assert f.read_text().startswith("text\n\n")
+
+
+@pytest.mark.parametrize(
+    ("prefix", "suffix"),
+    [
+        ("", ""),
+        ("", "\n"),
+        ("\\begin{document}\nBefore.\n\n", "\nAfter.\n\\end{document}\n"),
+    ],
+)
+def test_update_tex_replaces_table_in_place(tmp_path, prefix, suffix):
+    # save(type="tex") writes no trailing newline after \end{table}; the
+    # replacement must not depend on one, and must keep surrounding text as is.
+    f = tmp_path / "doc.tex"
+    f.write_text(prefix + _table(caption="Old").make(type="tex") + suffix)
+    new = _table(caption="New")
+    new.update_tex(str(f))
+    assert f.read_text() == prefix + new.make(type="tex") + suffix
+
+
+def test_update_tex_after_save(tmp_path):
+    f = tmp_path / "doc.tex"
+    _table(caption="Old").save("tex", str(f), show=False)
+    _table(caption="New").update_tex(str(f))
+    text = f.read_text()
+    assert text.count("\\begin{table}") == 1
+    assert "Old" not in text
+    assert "New" in text
 
 
 def test_update_tex_defaults_and_errors(tmp_path):
@@ -430,6 +528,40 @@ def test_update_docx_creates_appends_and_replaces(tmp_path):
     # out-of-range tab_num appends
     _table().update_docx(str(f), tab_num=9)
     assert len(Document(str(f)).tables) == 3
+
+
+def _ncol_table(tag, ncol):
+    return MTable(pd.DataFrame({f"c{j}": [tag] for j in range(ncol)}, index=["row"]))
+
+
+@pytest.mark.parametrize("tab_num", [0, -1, -5])
+def test_update_docx_non_positive_tab_num_appends(tmp_path, tab_num):
+    # tab_num is 1-based; anything outside 1..n_tables appends.
+    f = tmp_path / "doc.docx"
+    _ncol_table("FIRST", 2).update_docx(str(f))
+    _ncol_table("LAST", 2).update_docx(str(f))
+    _ncol_table("NEW", 2).update_docx(str(f), tab_num=tab_num)
+    assert [t.cell(1, 1).text for t in Document(str(f)).tables] == [
+        "FIRST",
+        "LAST",
+        "NEW",
+    ]
+
+
+@pytest.mark.parametrize(("old_ncol", "new_ncol"), [(2, 3), (3, 1), (2, 2)])
+def test_update_docx_replaced_table_matches_fresh_table(tmp_path, old_ncol, new_ncol):
+    # Replacing a table must give the same table as appending one, whatever
+    # the width of the table it replaces.
+    f = tmp_path / "doc.docx"
+    _ncol_table("BEFORE", 1).update_docx(str(f))
+    _ncol_table("OLD", old_ncol).update_docx(str(f))
+    _ncol_table("AFTER", 1).update_docx(str(f))
+    _ncol_table("NEW", new_ncol).update_docx(str(f), tab_num=2)
+    fresh = tmp_path / "fresh.docx"
+    _ncol_table("NEW", new_ncol).update_docx(str(fresh))
+    tables = Document(str(f)).tables
+    assert [t.cell(1, 1).text for t in tables] == ["BEFORE", "NEW", "AFTER"]
+    assert tables[1]._tbl.xml == Document(str(fresh)).tables[0]._tbl.xml
 
 
 def test_update_docx_replace_without_caption(tmp_path):
@@ -554,3 +686,24 @@ def test_display_styles_flow_into_bundle():
 
 def test_public_export():
     assert mt.MTable is MTable
+
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize("cls", ["ETable", "DTable", "DTable_byrow", "BTable"])
+def test_subclasses_forward_rgroup_display(cls, value, fitted_model, simple_df):
+    """rgroup_display, documented as a forwarded keyword, overrides the default."""
+    if cls == "ETable":
+        t = mt.ETable(fitted_model, rgroup_display=value)
+    elif cls == "DTable":
+        t = mt.DTable(simple_df, ["x"], rgroup_display=value)
+    elif cls == "DTable_byrow":
+        t = mt.DTable(simple_df, ["x"], byrow="group", rgroup_display=value)
+    else:
+        t = mt.BTable(simple_df, ["x"], group="group", rgroup_display=value)
+    assert t.rgroup_display is value
+
+
+def test_subclass_rgroup_display_defaults(fitted_model, simple_df):
+    assert mt.ETable(fitted_model).rgroup_display is False
+    assert mt.DTable(simple_df, ["x"]).rgroup_display is False
+    assert mt.DTable(simple_df, ["x"], byrow="group").rgroup_display is True
