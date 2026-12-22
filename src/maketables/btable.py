@@ -5,7 +5,7 @@ from typing import Any, Literal, cast
 import numpy as np
 import pandas as pd
 
-from .dtable import DTable
+from .dtable import DTable, _end_sentence
 
 PyfixestVcov = Literal["iid", "hetero", "HC1", "HC2", "HC3", "nid"]
 
@@ -23,8 +23,10 @@ class BTable(DTable):
     Balancing table: descriptive stats by group + per-variable p-values.
 
     Inherits DTable to build the stats table, then adds a 'p-value' column:
-    - For 2 groups: p-value of the single group indicator (t test).
-    - For >2 groups: joint Wald test that all group indicators are zero.
+    For each variable, BTable fits a pyfixest regression on group indicators.
+    It reports the indicator's t-test p-value for two groups and a joint
+    chi-square Wald test for more groups. Fixed effects adjust the tests
+    only. The displayed group summaries use the original observations.
     You can add fixed_effects and specify the `vcov` option, for instance
     to implement clustering (see pyfixest documentation).
 
@@ -53,8 +55,8 @@ class BTable(DTable):
         VCV for the p-value models ("iid", "hetero", "HC1", "HC2", "HC3" or
         {"CRV1": "cluster"}). Default "iid".
     fixed_effects : list[str] | None
-        Optional fixed effects for the p-value models (cosmetic in notes).
-        Default None.
+        Optional fixed effects absorbed in the p-value regressions and listed
+        in the notes. Default None.
     stats : list[str] | None
         Stats for DTable (default ["mean", "std"]).
     stats_labels : dict[str, str] | None
@@ -65,8 +67,9 @@ class BTable(DTable):
         If True and balanced N, show a single counts row at bottom. Default False.
     observed : bool
         Only consider observed categories when grouping. Default False.
-    notes : str
-        Custom notes. If "", a default is generated mentioning stats/SE/FE.
+    notes : str | None, optional
+        Omit notes or pass "" to generate notes from the table settings.
+        Pass None to suppress notes or a nonempty string for a custom note.
     kwargs : dict
         Passed through to DTable/MTable (e.g., caption, tab_label, rgroup_display).
     """
@@ -89,7 +92,7 @@ class BTable(DTable):
         hide_stats: bool = False,
         counts_row_below: bool = False,
         observed: bool = False,
-        notes: str = "",
+        notes: str | None = "",
         **kwargs: Any,
     ) -> None:
         if not HAS_PYFIXEST:
@@ -151,7 +154,7 @@ class BTable(DTable):
 
         fe_suffix = ""
         if fixed_effects:
-            fe_suffix = f" | {'.'.join(fixed_effects)}"
+            fe_suffix = f" | {' + '.join(fixed_effects)}"
 
         # With byrow set, self.df has one block of `vars` rows per byrow
         # level (in the order DTable actually laid them out), and the
@@ -182,16 +185,15 @@ class BTable(DTable):
                 feols_vcov = cast("PyfixestVcov | dict[str, str]", vcov)
                 model: Any = pf.feols(formula, data=block_df, vcov=feols_vcov)
 
-                if n_groups == 2:
-                    # p-value of the single group indicator
-                    pval = float(model._pvalue[1])
+                # Only group indicators and an optional intercept enter this
+                # regression. Indicator names vary across pyfixest versions.
+                names = model.coef().index
+                group_idx = np.flatnonzero(names != "Intercept")
+                if len(group_idx) == 1:
+                    pval = float(model.pvalue().iloc[group_idx[0]])
                 else:
-                    # Joint test of all group indicators
-                    k = model._k
-                    R = np.zeros((k - 1, k))
-                    for j in range(1, k):
-                        R[j - 1, j] = 1
-                    q = np.zeros(k - 1)
+                    R = np.eye(len(names))[group_idx]
+                    q = np.zeros(len(group_idx))
                     pval = float(model.wald_test(R, q, distribution="chi2").pvalue)
 
                 pvals.iloc[row_pos] = f"{pval:.{pdigits}f}"
@@ -226,11 +228,13 @@ class BTable(DTable):
                 slist = [sdict.get(k, k) for k in stats]
                 if counts_row_below:
                     slist = [s for s in slist if s.lower() != "n"]
-                chunks.append("Displayed statistics are " + ", ".join(slist) + ".")
+                chunks.append(
+                    _end_sentence("Displayed statistics are " + ", ".join(slist))
+                )
 
             se_str = ""
             if isinstance(vcov, str) and vcov in {"hetero", "HC1", "HC2", "HC3"}:
-                se_str = "robust standard errors."
+                se_str = "robust standard errors"
             elif isinstance(vcov, dict):
                 clusters = []
                 for k, v in vcov.items():
@@ -245,8 +249,10 @@ class BTable(DTable):
 
             if fe_str and se_str:
                 chunks.append(
-                    f"p-values based on specifications including {fe_str} "
-                    f"fixed effects and {se_str}"
+                    _end_sentence(
+                        f"p-values based on specifications including {fe_str} "
+                        f"fixed effects and {se_str}"
+                    )
                 )
             elif fe_str:
                 chunks.append(
@@ -254,11 +260,9 @@ class BTable(DTable):
                     "fixed effects."
                 )
             elif se_str:
-                chunks.append(f"p-values based on {se_str}.")
+                chunks.append(_end_sentence(f"p-values based on {se_str}"))
 
             if chunks:
-                n = " ".join(chunks)
-                n = n[0] + n[1:].lower()
-                self.notes = "Note: " + n
+                self.notes = "Note: " + " ".join(chunks)
         else:
             self.notes = notes
