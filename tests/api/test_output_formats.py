@@ -8,6 +8,8 @@ compiled artifacts byte-for-byte:
 - PDF: a compile smoke test (pass/fail) plus a pdfplumber text-content
   snapshot, skipped when the required CLI (pdflatex/typst) isn't on PATH -
   these are dev-only checks, not something CI is required to provide.
+- Text round trip: strings with markup characters in the caption, notes,
+  coefficient labels and model heads must appear unchanged in the PDF.
 
 All layers run against the ``sample_table`` fixture family from conftest.py
 (ETable, DTable and BTable variants), so each renderer sees plain, multi-model,
@@ -68,11 +70,14 @@ def docx_paragraph_text(document) -> list[str]:
     return [p.text for p in document.paragraphs if p.text.strip()]
 
 
-def pdf_text(pdf_path) -> str:
+def pdf_text(pdf_path, *, x_tolerance_ratio=None) -> str:
     import pdfplumber
 
     with pdfplumber.open(pdf_path) as pdf:
-        return "\n".join(page.extract_text() or "" for page in pdf.pages)
+        return "\n".join(
+            page.extract_text(x_tolerance_ratio=x_tolerance_ratio) or ""
+            for page in pdf.pages
+        )
 
 
 def compile_typst(table, tmp_path, *, check):
@@ -241,3 +246,165 @@ class TestDocxOutput:
             "tables": docx_table_text(document),
             "paragraphs": docx_paragraph_text(document),
         } == snapshot
+
+
+# Text placed in a table must appear unchanged in the compiled PDF. Each case
+# puts one string with a markup character into one part of the table, so a
+# compile error and silently changed text both fail.
+
+# Each string has a word found nowhere else in the table, so a match can only
+# come from the part under test.
+STRINGS = {
+    "percent": "pct 50% share",
+    "ampersand": "amp R&D",
+    "underscore": "und log_wage",
+    "hash": "hsh No. #3",
+    "dollar": "dol $5 bill",
+    "brace": "brc set {a}",
+    "caret": "crt x^2 term",
+    "tilde": "tld approx ~ 1",
+    "less_than": "lth p < 0.07",
+    "at": "ats user@example",
+    "star": "str a * b",
+    "bracket": "brk [0, 1] range",
+    "line_comment": "day // night",
+    "block_comment": "age /* years */ total",
+}
+
+PARTS = ["caption", "notes", "coef_label", "model_head"]
+
+
+class _Result:
+    """Minimal plug-in result with one coefficient, x."""
+
+    @property
+    def __maketables_coef_table__(self):
+        return pd.DataFrame({"b": [0.5], "se": [0.1], "p": [0.01]}, index=["x"])
+
+    def __maketables_stat__(self, key):
+        return {"N": 100}.get(key)
+
+    @property
+    def __maketables_depvar__(self):
+        return "y"
+
+
+def _table(part, text):
+    kwargs = {
+        "caption": {"caption": text, "notes": "Plain note."},
+        "notes": {"notes": text},
+        "coef_label": {"labels": {"x": text}, "notes": "Plain note."},
+        "model_head": {"model_heads": [text], "notes": "Plain note."},
+    }[part]
+    return mt.ETable([_Result()], model_stats=["N"], **kwargs)
+
+
+def _normalize_whitespace(text):
+    return " ".join(text.split())
+
+
+def test_whitespace_preserves_word_boundaries():
+    expected = "Support rose by 50% after treatment."
+    assert _normalize_whitespace("Support  rose by 50%\nafter treatment.") == expected
+    assert _normalize_whitespace("Supportrose by 50% after treatment.") != expected
+
+
+def _assert_pdf_text(path, text):
+    # The default 3-point gap misses spaces in small LaTeX notes.
+    actual = pdf_text(path, x_tolerance_ratio=0.25)
+    assert _normalize_whitespace(text) in _normalize_whitespace(actual)
+
+
+LATEX_UNESCAPED = {
+    "percent",
+    "ampersand",
+    "underscore",
+    "hash",
+    "dollar",
+    "brace",
+    "caret",
+    "tilde",
+    "less_than",
+}
+TYPST_UNESCAPED = {"dollar", "tilde", "at", "line_comment"}
+
+
+def _known_failure(fmt, part, key):
+    """Return why a case fails today, or None if it should pass."""
+    if fmt == "latex":
+        if part == "notes" and key == "percent":
+            return None
+        if key in LATEX_UNESCAPED:
+            return "LaTeX output does not escape text (#135)"
+    if fmt == "typst" and (
+        key in TYPST_UNESCAPED
+        or (key in {"star", "block_comment"} and part in {"caption", "model_head"})
+    ):
+        return "Typst output does not escape this character (#135)"
+    return None
+
+
+def _cases(fmt):
+    cases = []
+    for part in PARTS:
+        for key in STRINGS:
+            reason = _known_failure(fmt, part, key)
+            marks = [pytest.mark.xfail(reason=reason, strict=True)] if reason else []
+            cases.append(pytest.param(part, key, id=f"{part}-{key}", marks=marks))
+    return cases
+
+
+@needs_pdflatex
+@pytest.mark.parametrize(("part", "key"), _cases("latex"))
+def test_latex_pdf_shows_text(part, key, tmp_path):
+    text = STRINGS[key]
+    result = compile_pdflatex(_table(part, text), tmp_path, check=False)
+    assert result.returncode == 0, result.stdout[-1500:]
+    _assert_pdf_text(tmp_path / "out.pdf", text)
+
+
+@needs_pdflatex
+@pytest.mark.xfail(
+    reason="The default LaTeX significance note prints ¡ for < with OT1 (#135)",
+    raises=AssertionError,
+    strict=True,
+)
+def test_latex_default_significance_note(tmp_path):
+    """The generated cutoffs should retain their inequality signs."""
+    compile_pdflatex(mt.ETable([_Result()], model_stats=["N"]), tmp_path, check=True)
+    _assert_pdf_text(tmp_path / "out.pdf", "* p < 0.1, ** p < 0.05, *** p < 0.01")
+
+
+@needs_typst
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/a~b",
+        pytest.param(
+            "https://example.org/a_b",
+            marks=pytest.mark.xfail(
+                reason="Typst link target stops at the escaped underscore (#135)",
+                raises=AssertionError,
+                strict=True,
+            ),
+        ),
+    ],
+)
+def test_typst_note_link_destination(url, tmp_path):
+    """Legacy Typst autolinks can display the full URL but truncate its target."""
+    import pdfplumber
+
+    compile_typst(_table("notes", url), tmp_path, check=True)
+    path = tmp_path / "out.pdf"
+    _assert_pdf_text(path, url)
+    with pdfplumber.open(path) as pdf:
+        assert url in {link["uri"] for page in pdf.pages for link in page.hyperlinks}
+
+
+@needs_typst
+@pytest.mark.parametrize(("part", "key"), _cases("typst"))
+def test_typst_pdf_shows_text(part, key, tmp_path):
+    text = STRINGS[key]
+    result = compile_typst(_table(part, text), tmp_path, check=False)
+    assert result.returncode == 0, result.stderr
+    _assert_pdf_text(tmp_path / "out.pdf", text)
