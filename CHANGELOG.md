@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Word output wrote invalid table XML: each border pass appended another `w:tcBorders` to a cell (up to four per cell, where the schema allows one), and `w:keepNext`/`w:keepLines`, the border edges and `w:tblCellMar` were out of schema order. How Word and LibreOffice resolve duplicates is not defined. Each cell now has a single `w:tcBorders` whose edges are overwritten in the same order as before, so the intended rules are unchanged, and all elements follow the schema order
 - `BTable` with `fixed_effects` reported the wrong balance p-value: the joint test assumed the first coefficient was the intercept, which a fixed-effects model does not have, so it dropped the first group indicator (with two groups it raised `IndexError`). The test now excludes only the intercept when present. Several fixed effects are now joined with `+` (they were joined with `.`, which pyfixest rejects)
 - `MTable(notes=None)` raised `TypeError` in DOCX output while LaTeX, Typst and HTML accept it. DOCX now treats `None` like an empty note
 - LaTeX output did not compile when the table notes contained `%`, as the default `ETable` note does for `coef_fmt` with confidence-interval tokens ("95% CI Lower"): the `%` commented out the closing `\end{minipage}`. A `%` in the notes is now escaped in the tex output; other formats are unchanged
