@@ -40,6 +40,17 @@ from .symbols import translate_symbols
 #       specified, use default_path to update the file_path
 
 
+def _tex_linebreaks(text: str) -> str:
+    r"""Convert newlines to LaTeX line breaks (\\).
+
+    LaTeX reads a ``[`` after ``\\`` (spaces skipped) as its optional spacing
+    argument, so a line starting with ``[`` is preceded by ``{}`` to keep the
+    bracket as text. Spaces before that ``[`` are dropped: ``\\`` used to
+    swallow them, but after ``{}`` they would be typeset and shift the line.
+    """
+    return re.sub(r"\n[ \t]*(?=\[)", r"\\\\{}", text).replace("\n", r"\\")
+
+
 class MTable:
     r"""
     A table creation class supporting multiple output formats.
@@ -53,8 +64,9 @@ class MTable:
     ----------
     df : pd.DataFrame
         The data to display in the table.
-    notes : str, optional
-        Notes to display at the bottom of the table. Default is empty string.
+    notes : str | None, optional
+        Use a string for a custom note. Both None and the default empty string
+        leave the note text blank.
     caption : str, optional
         Table caption. Default is None.
     tab_label : str, optional
@@ -263,7 +275,7 @@ class MTable:
     def __init__(
         self,
         df: pd.DataFrame,
-        notes: str = DEFAULT_NOTES,
+        notes: str | None = DEFAULT_NOTES,
         caption: str | None = DEFAULT_CAPTION,
         tab_label: str | None = DEFAULT_TAB_LABEL,
         rgroup_sep: str = DEFAULT_RGROUP_SEP,
@@ -496,7 +508,7 @@ class MTable:
         type: str = DEFAULT_SAVE_TYPE,
         file_name: str | None = None,
         show: bool = True,
-        replace: bool = DEFAULT_REPLACE,
+        replace: bool | None = None,
         **kwargs: Any,
     ) -> "GT | None":
         """
@@ -505,13 +517,16 @@ class MTable:
         Parameters
         ----------
         type : str, optional
-            Output type to save ("tex", "docx", "html"). Default is 'html'.
+            Output type to save ("tex", "typst", "docx", "html"). Default is 'html'.
         file_name : str, optional
-            Path to save the file. If None, uses DEFAULT_SAVE_PATH[type] + tab_label.
+            Relative paths use the configured output directory, or the current
+            directory if none is set. If omitted, the output directory and
+            tab_label are required. Names without an extension get the file type.
         show : bool, optional
             If True, also returns the table as a GT object for display. Default True.
         replace : bool, optional
-            If False and file exists, raises unless DEFAULT_REPLACE or replace=True.
+            Whether to overwrite an existing file. If None (default), uses the
+            class attribute DEFAULT_REPLACE (False unless changed).
         **kwargs : Arguments forwarded to the respective output method:
             - type="tex": tex_style (see make()).
             - type="docx": docx_style (see make()).
@@ -528,44 +543,36 @@ class MTable:
             raise ValueError(
                 "types must be either " + ", ".join(self.ADMISSIBLE_SAVE_TYPES)
             )
+        directory = self.default_paths.get(type)
         if file_name is None:
             if self.tab_label is None:
                 raise ValueError("tab_label must be provided if file_name is None")
-            if self.default_paths.get(type) is None:
+            if directory is None:
                 raise ValueError(
                     f"Default path for type {type} has to be set if file_name is None"
                 )
-            # file name will be default path and tab_label:
-            file_name = cast("str", self.default_paths.get(type)) + self.tab_label
-        elif not os.path.splitext(file_name)[1]:
-            # if file_name does not have an extension, add the extension
+            file_name = self.tab_label
+        if not os.path.splitext(file_name)[1]:
             file_name += f".{type}"
-        if self.default_paths.get(type) is not None and not os.path.isabs(file_name):
-            # if file_name is not an absolute path, and default path is set,
-            # then add default path to file_name
-            file_name = os.path.join(self.default_paths.get(type, ""), file_name)
-        if not replace and file_name is not None and os.path.exists(file_name):
-            # when replace is False, check if file exists & abort if it does
+        path = Path(directory or ".") / file_name
+        if replace is None:
+            replace = self.DEFAULT_REPLACE
+        if not replace and path.exists():
             raise ValueError(
-                f"File {file_name} already exists. Set replace=True or use "
+                f"File {path} already exists. Set replace=True or use "
                 "class parameter DEFAULT_REPLACE=True to replace the file."
             )
-        if not (
-            isinstance(file_name, str) and os.path.isdir(os.path.dirname(file_name))
-        ):
-            raise ValueError(f"{file_name} is not a valid path.")
+        if not path.parent.is_dir():
+            raise ValueError(f"{path} is not a valid path.")
         if type == "tex":
-            with open(file_name, "w") as f:
-                f.write(self._output_tex(**kwargs))  # Write the latex code to a file
+            path.write_text(self._output_tex(**kwargs))
         elif type == "typst":
-            with open(file_name, "w") as f:
-                f.write(self._output_typst(**kwargs))  # Write the typst code to a file
+            path.write_text(self._output_typst(**kwargs))
         elif type == "docx":
-            document = self._output_docx(file_name=file_name, **kwargs)
-            document.save(file_name)
+            document = self._output_docx(file_name=str(path), **kwargs)
+            document.save(str(path))
         else:
-            with open(file_name, "w") as f:
-                f.write(self._output_gt(**kwargs).as_raw_html())
+            path.write_text(self._output_gt(**kwargs).as_raw_html())
         if show:
             return self._output_gt(**kwargs)
         return None
@@ -632,13 +639,13 @@ class MTable:
             n_tables = 0
 
         # Check whether existing table should be replaced
-        if n_tables > 0 and tab_num is not None and tab_num <= n_tables:
+        if tab_num is not None and 1 <= tab_num <= n_tables:
             # Replace the table at position tab_num
-            table = document.tables[tab_num - 1]
+            old_table = document.tables[tab_num - 1]
             # Replace the caption before the table
             if self.caption is not None:
                 # Find the paragraph before the table
-                table_idx = list(document._body._body).index(table._element)
+                table_idx = list(document._body._body).index(old_table._element)
                 if table_idx > 0:
                     prev_par_element = document._body._element[table_idx - 1]
                     if (
@@ -648,11 +655,13 @@ class MTable:
                         # replace text in last subelement of prev_par_element
                         # (this should be the old caption)
                         prev_par_element[-1].text = f": {self.caption}"
-            # Delete all rows in the old table
-            for row in table.rows:
-                table._element.remove(row._element)
-            # Build the new table in the existing document
+            # Build a new table and put it where the old one was. Reusing the
+            # old table would keep its column grid and table properties.
+            table = document.add_table(rows=0, cols=self.df.shape[1] + 1)
+            table.style = s.get("table_style_name") or "Table Grid"
             self._build_docx_table(table, s)
+            old_table._element.addnext(table._element)
+            old_table._element.getparent().remove(old_table._element)
         else:
             # Add a caption if specified
             if self.caption is not None:
@@ -875,7 +884,8 @@ class MTable:
                 # Find the end of the table environment
                 table_end = content.find("\\end{table}", label_pos)
                 if table_end != -1:
-                    table_end = content.find("\n", table_end) + 1
+                    # Keep whatever follows \end{table} (possibly nothing).
+                    table_end += len("\\end{table}")
                     # Replace the entire table environment
                     content = content[:table_start] + new_table + content[table_end:]
                     replaced = True
@@ -1081,7 +1091,9 @@ class MTable:
         # Add notes (Note: we alsways add notes, even if empty)
         # Add row to the table that consists only of one cell with the notes
         notes_row = table.add_row().cells
-        notes_row[0].text = self._translate_symbols(self.notes, "docx")
+        notes_row[0].text = self._translate_symbols(
+            "" if self.notes is None else self.notes, "docx"
+        )
         # Merge the cell with the notes
         table.cell(-1, 0).merge(table.cell(-1, ncols - 1))
         # Set alignment and font size for the notes
@@ -1286,7 +1298,7 @@ class MTable:
         # directly inside a tabular cell position (data cell, header/spanner
         # multicolumn, or row label) without it.
         def _wrap_linebreaks(text: str, align: str | None = None) -> str:
-            text = text.replace("\n", r"\\")
+            text = _tex_linebreaks(text)
             if r"\\" in text:
                 # Omit the [align] spec for makecell's own default (center) so
                 # data-cell output (the common case) is byte-identical to
@@ -1430,7 +1442,9 @@ class MTable:
                     # like \emph{...} (i.e. formatting the joined text as one
                     # unit) breaks makecell's line-splitting.
                     gname_lines = str(gname).split("\n")
-                    gtext = r"\\".join(fmt % line for line in gname_lines)
+                    gtext = _tex_linebreaks(
+                        "\n".join(fmt % line for line in gname_lines)
+                    )
                     if len(gname_lines) > 1:
                         # [l]: left-align lines relative to each other (matching
                         # the stub column's own left alignment), rather than
@@ -1523,16 +1537,14 @@ class MTable:
             # out the closing \end{minipage}. Escape every % not already preceded
             # by an odd run of backslashes (\% stays as is; \\% is a line break
             # followed by %, so it becomes \\\%).
-            notes_tex = re.sub(r"(?<!\\)((?:\\\\)*)%", r"\1\\%", self.notes).replace(
-                "\n", r"\\"
-            )
+            notes_tex = re.sub(r"(?<!\\)((?:\\\\)*)%", r"\1\\%", self.notes)
             latex_res = (
                 "\\begin{threeparttable}\n"
                 + latex_res
                 + "\n\\noindent\\begin{minipage}{\\linewidth}\\smallskip"
                 + notes_intro
                 + "\n"
-                + notes_tex
+                + _tex_linebreaks(notes_tex)
                 + "\\end{minipage}\n"
                 + "\n\\end{threeparttable}"
             )
