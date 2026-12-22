@@ -596,16 +596,18 @@ class ETable(MTable):
     ) -> tuple[pd.DataFrame, str]:
         lbcode = self.DEFAULT_LINEBREAK
 
-        # Get column names from first model to validate tokens
-        first_tidy = self._extract_tidy_df(models[0])
-        available_columns = set(first_tidy.columns)
+        tidies = [self._extract_tidy_df(model) for model in models]
+        # Star formatting needs a p column even when no model reports p-values.
+        all_columns = {"p"}.union(*(t.columns for t in tidies))
         coef_fmt_elements, coef_fmt_title = _parse_coef_fmt(
-            coef_fmt, custom_stats, available_columns
+            coef_fmt, custom_stats, all_columns
         )
 
+        # Columns a model lacks become NaN, which formats as "-".
+        tidies = [t.reindex(columns=sorted(all_columns)) for t in tidies]
+
         cols_per_model = []
-        for i, model in enumerate(models):
-            tidy = self._extract_tidy_df(model)
+        for i, tidy in enumerate(tidies):
             stars = self._compute_stars(tidy["p"], signif_code)
 
             cell = pd.Series("", index=tidy.index, dtype=object)
@@ -614,11 +616,15 @@ class ETable(MTable):
                 format_spec = element["format"]
                 add_stars = element["add_stars"]
 
-                if token == "b":
+                if element.get("literal"):
+                    # Checked first: a literal "t" (as in "joint") must not be
+                    # looked up as the t-statistic column.
+                    cell += token
+                elif token == "b":
                     # Add coefficient (with stars if marked with *)
                     formatted = tidy["b"].apply(_format_number, format_spec=format_spec)
                     if add_stars:
-                        formatted = formatted + stars
+                        formatted = formatted + stars.where(tidy["b"].notna(), "")
                     cell += formatted
                 elif token == "\n":
                     cell += lbcode
@@ -639,11 +645,11 @@ class ETable(MTable):
                     )
                     # Add stars if marked with *
                     if add_stars:
-                        formatted = formatted + stars
+                        formatted = formatted + stars.where(tidy[token].notna(), "")
                     cell += formatted
                 else:
-                    # Literal character (parentheses, commas, etc.)
-                    cell += token
+                    # A known statistic can be missing from every model.
+                    cell += "-"
 
             # one column per model, indexed by 'Coefficient'
             df_i = pd.DataFrame({f"est{i + 1}": pd.Categorical(cell)}, index=tidy.index)
@@ -947,6 +953,32 @@ def _is_valid_format_spec(spec: str) -> bool:
     return True
 
 
+def _is_word_char(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _trim_format_spec(spec: str) -> str:
+    """Return the longest prefix of spec that _format_number can apply.
+
+    The spec scan stops only at a fixed set of delimiters, so text such as the
+    "}" in "{se:.3f}" is scanned into the spec. That makes the spec invalid,
+    and _format_number then falls back to default formatting, so both the "}"
+    and the requested precision are lost. Specs with no usable prefix are
+    returned unchanged, keeping that fallback for them.
+    """
+
+    def usable(s: str) -> bool:
+        # _format_number handles "d" itself; format(0.0, "d") would reject it.
+        return s == "d" or _is_valid_format_spec(s)
+
+    if usable(spec):
+        return spec
+    for end in range(len(spec) - 1, 0, -1):
+        if usable(spec[:end]):
+            return spec[:end]
+    return spec
+
+
 def _parse_coef_fmt(
     coef_fmt: str, custom_stats: dict[str, Any], available_columns: set[Any]
 ) -> tuple[list[dict[str, Any]], str]:
@@ -969,7 +1001,8 @@ def _parse_coef_fmt(
     -------
     coef_fmt_elements: list
         List of parsed elements, each being a dict with 'token', 'format',
-        and 'add_stars' keys.
+        and 'add_stars' keys. Single literal characters also carry
+        'literal': True, so that a literal letter is never read as a token.
     coef_fmt_title: str
         The title for the coef_fmt string.
     """
@@ -998,31 +1031,26 @@ def _parse_coef_fmt(
         "t": "t-stats",
         "p": "p-value",
         "hr": "Hazard Ratio",
+        "hr_ci95l": "95% Hazard Ratio CI Lower",
+        "hr_ci95u": "95% Hazard Ratio CI Upper",
         "ci95l": "95% CI Lower",
         "ci95u": "95% CI Upper",
         "ci90l": "90% CI Lower",
         "ci90u": "90% CI Upper",
     }
 
-    # Build list of all valid tokens
-    # Priority: reserved > available columns > custom_stats
-    all_tokens: list[str] = reserved_tokens.copy()
-
-    if available_columns:
-        # Add tidy columns that aren't reserved
-        tidy_tokens = [
-            str(col) for col in available_columns if col not in reserved_tokens
-        ]
-        all_tokens.extend(tidy_tokens)
-
-    # Add custom stats last (lowest priority, already validated for conflicts)
-    all_tokens.extend(custom_elements)
-    token_strings: list[str] = [str(token) for token in all_tokens]
+    # Recognize built-in fields even if no fitted model supplies them.
+    tokens = set(title_map).union(map(str, available_columns), custom_elements)
+    token_strings = list(tokens)
     token_strings.sort(key=len, reverse=True)
 
     coef_fmt_elements = []
     title_parts = []
     i = 0
+    # Whether the last parsed element was a letter, digit or "_" literal. Tracked
+    # instead of reading coef_fmt[i - 1] so that the two-character "\n" escape
+    # still separates tokens, as in "b\nse".
+    after_word_char = False
 
     while i < len(coef_fmt):
         found_token = False
@@ -1032,8 +1060,18 @@ def _parse_coef_fmt(
         # (e.g., "Std. Error" before "Std")
         for token in token_strings:
             if coef_fmt[i:].startswith(token):
-                # Check if followed by format specifier
                 after_token_pos = i + len(token)
+                # Tokens are whole words: the "t" in "joint" or the "p" in
+                # "pages" is text, not a statistic.
+                glued_left = _is_word_char(token[0]) and after_word_char
+                glued_right = (
+                    _is_word_char(token[-1])
+                    and after_token_pos < len(coef_fmt)
+                    and _is_word_char(coef_fmt[after_token_pos])
+                )
+                if glued_left or glued_right:
+                    continue
+                # Check if followed by format specifier
                 if after_token_pos < len(coef_fmt) and coef_fmt[after_token_pos] == ":":
                     # Find the end of the format specifier
                     format_start = after_token_pos + 1
@@ -1058,7 +1096,8 @@ def _parse_coef_fmt(
                     ):
                         format_end += 1
 
-                    format_spec = coef_fmt[format_start:format_end]
+                    format_spec = _trim_format_spec(coef_fmt[format_start:format_end])
+                    format_end = format_start + len(format_spec)
                     # Check if * follows (after format spec)
                     add_stars = False
                     if format_end < len(coef_fmt) and coef_fmt[format_end] == "*":
@@ -1084,9 +1123,11 @@ def _parse_coef_fmt(
                     title_parts.append(str(title_map.get(token, token)))
                     i = after_token_pos
                 found_token = True
+                after_word_char = False
                 break
 
         if not found_token:
+            after_word_char = False
             # Handle special sequences and single characters
             if coef_fmt[i : i + 2] == "\\n":
                 coef_fmt_elements.append(
@@ -1097,7 +1138,12 @@ def _parse_coef_fmt(
             elif coef_fmt[i : i + 2] in ["\\(", "\\)", "\\[", "\\]"]:
                 escaped_char = coef_fmt[i + 1]
                 coef_fmt_elements.append(
-                    {"token": coef_fmt[i : i + 2], "format": None, "add_stars": False}
+                    {
+                        "token": coef_fmt[i : i + 2],
+                        "format": None,
+                        "add_stars": False,
+                        "literal": True,
+                    }
                 )
                 title_parts.append(escaped_char)
                 i += 2
@@ -1105,9 +1151,10 @@ def _parse_coef_fmt(
                 # Single character literal
                 char = coef_fmt[i]
                 coef_fmt_elements.append(
-                    {"token": char, "format": None, "add_stars": False}
+                    {"token": char, "format": None, "add_stars": False, "literal": True}
                 )
                 title_parts.append(char)
+                after_word_char = _is_word_char(char)
                 i += 1
 
     coef_fmt_title = "".join(title_parts)
