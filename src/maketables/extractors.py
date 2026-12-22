@@ -6,6 +6,7 @@ from various Python statistical modeling packages (statsmodels, pyfixest, linear
 The extractor system uses a Protocol-based design for type safety and extensibility.
 """
 
+import warnings
 from typing import Any, ClassVar, Protocol, cast, runtime_checkable
 
 import numpy as np
@@ -820,6 +821,38 @@ class PyFixestExtractor:
         return None
 
 
+def _aligned_bounds(bounds: Any, index: pd.Index) -> np.ndarray:
+    """Align labeled intervals by name and unlabeled arrays by position."""
+    if np.shape(bounds) != (len(index), 2):
+        raise ValueError("expected two bounds per coefficient")
+    if isinstance(bounds, pd.DataFrame) and not bounds.index.equals(index):
+        bounds = bounds.loc[index]
+    return np.asarray(bounds, dtype=float)
+
+
+def _add_confidence_intervals(df: pd.DataFrame, model: Any, *, parameter: str) -> None:
+    """Use only the fitted model's intervals, preserving labeled row alignment."""
+    conf_int = getattr(model, "conf_int", None)
+    for level, alpha in ((95, 0.05), (90, 0.10)):
+        cols = [f"ci{level}l", f"ci{level}u"]
+        if conf_int is None:
+            df[cols] = np.nan
+            continue
+
+        try:
+            value = alpha if parameter == "alpha" else level / 100
+            bounds = conf_int(**{parameter: value})
+            df[cols] = _aligned_bounds(bounds, df.index)
+        except Exception as exc:
+            warnings.warn(
+                f"Could not read the {level}% confidence interval from "
+                f"{type(model).__name__}: {exc}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            df[cols] = np.nan
+
+
 class StatsmodelsExtractor:
     """
     Extractor for statsmodels regression results.
@@ -836,6 +869,13 @@ class StatsmodelsExtractor:
     def coef_table(self, model: Any) -> pd.DataFrame:
         """Extract coefficient table from statsmodels result with canonical tokens."""
         params = pd.Series(model.params)
+        # Fits on numpy arrays return unnamed arrays; statsmodels keeps the
+        # names (const, x1, ...) on the model.
+        exog_names = _follow(model, ["model", "exog_names"])
+        if not isinstance(model.params, pd.Series) and (
+            isinstance(exog_names, list) and len(exog_names) == len(params)
+        ):
+            params.index = pd.Index(exog_names)
         params.index.name = "Coefficient"
         se = pd.Series(getattr(model, "bse", np.nan), index=params.index)
         pvalues = pd.Series(getattr(model, "pvalues", np.nan), index=params.index)
@@ -855,31 +895,7 @@ class StatsmodelsExtractor:
                 pd.Series(tvalues, index=params.index), errors="coerce"
             )
 
-        # Extract confidence intervals if available
-        if hasattr(model, "conf_int"):
-            try:
-                ci = model.conf_int(alpha=0.05)  # 95% CI
-                df["ci95l"] = pd.to_numeric(ci.iloc[:, 0], errors="coerce")
-                df["ci95u"] = pd.to_numeric(ci.iloc[:, 1], errors="coerce")
-            except Exception:
-                df["ci95l"] = df["b"] - 1.96 * df["se"]
-                df["ci95u"] = df["b"] + 1.96 * df["se"]
-        else:
-            df["ci95l"] = df["b"] - 1.96 * df["se"]
-            df["ci95u"] = df["b"] + 1.96 * df["se"]
-
-        # Also add 90% CI
-        if hasattr(model, "conf_int"):
-            try:
-                ci90 = model.conf_int(alpha=0.10)  # 90% CI
-                df["ci90l"] = pd.to_numeric(ci90.iloc[:, 0], errors="coerce")
-                df["ci90u"] = pd.to_numeric(ci90.iloc[:, 1], errors="coerce")
-            except Exception:
-                df["ci90l"] = df["b"] - 1.645 * df["se"]
-                df["ci90u"] = df["b"] + 1.645 * df["se"]
-        else:
-            df["ci90l"] = df["b"] - 1.645 * df["se"]
-            df["ci90u"] = df["b"] + 1.645 * df["se"]
+        _add_confidence_intervals(df, model, parameter="alpha")
 
         # Reorder columns
         ordered = [
@@ -1063,31 +1079,7 @@ class LinearmodelsExtractor:
                 pd.Series(tstats, index=params.index), errors="coerce"
             )
 
-        # Extract confidence intervals if available
-        if hasattr(model, "conf_int"):
-            try:
-                ci95 = model.conf_int(level=0.95)
-                df["ci95l"] = pd.to_numeric(ci95.iloc[:, 0], errors="coerce")
-                df["ci95u"] = pd.to_numeric(ci95.iloc[:, 1], errors="coerce")
-            except Exception:
-                df["ci95l"] = df["b"] - 1.96 * df["se"]
-                df["ci95u"] = df["b"] + 1.96 * df["se"]
-        else:
-            df["ci95l"] = df["b"] - 1.96 * df["se"]
-            df["ci95u"] = df["b"] + 1.96 * df["se"]
-
-        # Also add 90% CI
-        if hasattr(model, "conf_int"):
-            try:
-                ci90 = model.conf_int(level=0.90)
-                df["ci90l"] = pd.to_numeric(ci90.iloc[:, 0], errors="coerce")
-                df["ci90u"] = pd.to_numeric(ci90.iloc[:, 1], errors="coerce")
-            except Exception:
-                df["ci90l"] = df["b"] - 1.645 * df["se"]
-                df["ci90u"] = df["b"] + 1.645 * df["se"]
-        else:
-            df["ci90l"] = df["b"] - 1.645 * df["se"]
-            df["ci90u"] = df["b"] + 1.645 * df["se"]
+        _add_confidence_intervals(df, model, parameter="level")
 
         ordered = [
             c
