@@ -57,7 +57,9 @@ class ETable(MTable):
         Bottom panel statistics to display (order is kept); a single string is
         one statistic. Examples:
         'N', 'r2', 'adj_r2', 'r2_within', 'se_type'. If None, defaults to
-        ETable.DEFAULT_MODEL_STATS (currently ['N','r2']).
+        ETable.DEFAULT_MODEL_STATS (currently ['N','r2']). Each row uses one
+        number format. Observations, clusters and events use integers. Other
+        numeric statistics use three decimals.
     model_stats_labels : dict[str, str], optional
         Mapping from stat key to display label (e.g., {'N': 'Observations'}).
         Defaults come from ETable.DEFAULT_STAT_LABELS; user-provided entries override.
@@ -184,6 +186,7 @@ class ETable(MTable):
         "rmse": "RMSE",
         "fstat_1st": "First-stage F",
     }
+    _COUNT_STATS = frozenset({"N", "n_clusters", "events"})
     DEFAULT_SHOW_SE_TYPE = True
     DEFAULT_SHOW_FE = True
     DEFAULT_HEAD_ORDER: ClassVar[HeadOrder] = "dh"
@@ -503,18 +506,24 @@ class ETable(MTable):
             return f"by: {clustervar}"
         return vcov.get("vcov_type") or "-"
 
-    def _extract_stat(self, model: Any, key: str) -> str:
-        # format uniformly
+    def _stat_row(self, models: list[Any], key: str) -> list[str]:
         if key == "se_type":
-            return self._extract_se_type(model)
-        raw = self._get_extractor(model).stat(model, key)
-        if raw is None:
-            return "-"
-        if isinstance(raw, (int, np.integer)):
-            return _format_number(float(raw))
-        if isinstance(raw, (float, np.floating)):
-            return "-" if math.isnan(raw) else _format_number(float(raw))
-        return str(raw)
+            return [self._extract_se_type(model) for model in models]
+        values = [self._get_extractor(model).stat(model, key) for model in models]
+        numbers = (int, float, np.integer, np.floating)
+        spec = ",.0f" if key in self._COUNT_STATS else ",.3f"
+        cells = []
+        for value in values:
+            if value is None or (
+                isinstance(value, (float, np.floating)) and math.isnan(value)
+            ):
+                cells.append("-")
+            elif isinstance(value, numbers):
+                text = format(value, spec)
+                cells.append(text[1:] if text in {"-0.000", "-0"} else text)
+            else:
+                cells.append(str(value))
+        return cells
 
     def _collect_labels_from_models(self, models: list[Any]) -> dict[str, str]:
         """
@@ -750,7 +759,7 @@ class ETable(MTable):
                     "give them distinct model_stats_labels."
                 )
         rows = {
-            label: [self._extract_stat(m, k) for m in models]
+            label: self._stat_row(models, k)
             for k, label in zip(stat_keys, labels, strict=True)
         }
         builtin_df = (
