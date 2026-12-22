@@ -20,6 +20,12 @@ from IPython.display import display
 
 from .symbols import translate_symbols
 
+
+def _check_preview_style(show: bool, gt_style: dict[str, object] | None) -> None:
+    if gt_style is not None and not show:
+        raise TypeError("gt_style requires show=True for an HTML preview.")
+
+
 # Methods
 # -	make: Just return output object (gt, docx, tex, html) or display directly
 # in notebook or as tex when rendered to pdf in Quarto
@@ -287,8 +293,6 @@ class MTable:
         typst_style: dict[str, object] | None = None,
         docx_style: dict[str, object] | None = None,
         gt_style: dict[str, object] | None = None,
-        # No other style/render defaults here; handled in output methods
-        **kwargs: Any,
     ) -> None:
         if not isinstance(df, pd.DataFrame):
             raise TypeError("df must be a pandas DataFrame.")
@@ -394,8 +398,11 @@ class MTable:
         type : str, optional
             The type of the output object
             ("gt", "tex", "typst", "docx", "html", "quarto").
-        **kwargs : Further arguments forwarded to the respective output method
-            when type is specified.
+        **kwargs : dict
+            Only the selected format's style is accepted. HTML uses gt_style.
+            Quarto uses the resolved format. With no type, tex_style,
+            typst_style and gt_style override the notebook defaults for this
+            display only. Other keywords raise TypeError.
             - For type="tex" (LaTeX):
 
               - tex_style: Dict[str, object] (default MTable.DEFAULT_TEX_STYLE)
@@ -450,7 +457,7 @@ class MTable:
         """
         if type is None:
             # Display the table in every format (see _repr_mimebundle_)
-            display(self._repr_mimebundle_(), raw=True)
+            display(self._display_bundle(**kwargs), raw=True)
             return None
 
         # For explicitly specified types
@@ -527,7 +534,10 @@ class MTable:
         replace : bool, optional
             Whether to overwrite an existing file. If None (default), uses the
             class attribute DEFAULT_REPLACE (False unless changed).
-        **kwargs : Arguments forwarded to the respective output method:
+        **kwargs : dict
+            Use the saved format's style. When show=True, gt_style also
+            controls the HTML preview. Other keywords raise TypeError.
+            - type="typst": typst_style (see make()).
             - type="tex": tex_style (see make()).
             - type="docx": docx_style (see make()).
             - type="html": gt_style via _output_gt (e.g., gt_style with table_width).
@@ -537,8 +547,6 @@ class MTable:
         output : GT
             When show=True, returns a GT object for display (HTML).
         """
-        # No instance default injection; defaults resolved in output methods
-
         if type not in self.ADMISSIBLE_SAVE_TYPES:
             raise ValueError(
                 "types must be either " + ", ".join(self.ADMISSIBLE_SAVE_TYPES)
@@ -564,18 +572,20 @@ class MTable:
             )
         if not path.parent.is_dir():
             raise ValueError(f"{path} is not a valid path.")
-        if type == "tex":
-            path.write_text(self._output_tex(**kwargs))
-        elif type == "typst":
-            path.write_text(self._output_typst(**kwargs))
-        elif type == "docx":
-            document = self._output_docx(file_name=str(path), **kwargs)
-            document.save(str(path))
+        # Render before opening the file so invalid arguments cannot truncate it.
+        if type == "html":
+            table = self._output_gt(**kwargs)
+            path.write_text(table.as_raw_html())
+            return table if show else None
+
+        gt_style = kwargs.pop("gt_style", None) if show else None
+        preview = self._output_gt(gt_style=gt_style) if show else None
+        if type == "docx":
+            self._output_docx(**kwargs).save(str(path))
         else:
-            path.write_text(self._output_gt(**kwargs).as_raw_html())
-        if show:
-            return self._output_gt(**kwargs)
-        return None
+            render = self._output_tex if type == "tex" else self._output_typst
+            path.write_text(render(**kwargs))
+        return preview
 
     def update_docx(
         self,
@@ -583,7 +593,8 @@ class MTable:
         tab_num: int | None = None,
         show: bool = False,
         docx_style: dict[str, object] | None = None,
-        **kwargs: Any,
+        *,
+        gt_style: dict[str, object] | None = None,
     ) -> "GT | None":
         """
         Update an existing DOCX file with the output object of the table.
@@ -602,13 +613,15 @@ class MTable:
         docx_style : Dict[str, object], optional
             Per-call overrides for MTable.DEFAULT_DOCX_STYLE (see make()).
             Can include first_col_width for column width control.
-        **kwargs : dict.
+        gt_style : dict, optional
+            Style for the HTML preview. Requires show=True.
 
         Returns
         -------
         output : GT
             When show=True, returns a GT object for display (HTML).
         """
+        _check_preview_style(show, gt_style)
         if file_name is None:
             raise ValueError("file_name must be provided")
         # Resolve DOCX style (per-call -> class default)
@@ -679,7 +692,7 @@ class MTable:
 
         # return gt table if show is True
         if show:
-            return self._output_gt(**kwargs)
+            return self._output_gt(gt_style=gt_style)
         return None
 
     def update_typst(
@@ -688,7 +701,8 @@ class MTable:
         tab_label: str | None = None,
         show: bool = False,
         typst_style: dict[str, object] | None = None,
-        **kwargs: Any,
+        *,
+        gt_style: dict[str, object] | None = None,
     ) -> "GT | None":
         """
         Update an existing Typst document by replacing a figure containing a table.
@@ -707,9 +721,10 @@ class MTable:
             If True, also returns a GT object for display (HTML). Default False.
         typst_style : Dict[str, object], optional
             Per-call overrides for MTable.DEFAULT_TYPST_STYLE (see make()).
-        **kwargs : dict
-            Forwarded to _output_typst (e.g., symbol translation overrides).
+        gt_style : dict, optional
+            Style for the HTML preview. Requires show=True.
         """
+        _check_preview_style(show, gt_style)
         label = tab_label or self.tab_label
         if label is None:
             raise ValueError("tab_label must be provided")
@@ -741,7 +756,7 @@ class MTable:
         original_label = self.tab_label
         self.tab_label = label
         try:
-            new_figure = self._output_typst(typst_style=typst_style, **kwargs)
+            new_figure = self._output_typst(typst_style=typst_style)
         finally:
             self.tab_label = original_label
 
@@ -800,7 +815,7 @@ class MTable:
             f.write(content)
 
         if show:
-            return self._output_gt(**kwargs)
+            return self._output_gt(gt_style=gt_style)
         return None
 
     def update_tex(
@@ -809,7 +824,8 @@ class MTable:
         tab_label: str | None = None,
         show: bool = False,
         tex_style: dict[str, object] | None = None,
-        **kwargs: Any,
+        *,
+        gt_style: dict[str, object] | None = None,
     ) -> "GT | None":
         """
         Update an existing LaTeX document by replacing a table with the same tab_label.
@@ -828,9 +844,10 @@ class MTable:
             If True, also returns a GT object for display (HTML). Default False.
         tex_style : Dict[str, object], optional
             Per-call overrides for MTable.DEFAULT_TEX_STYLE (see make()).
-        **kwargs : dict
-            Forwarded to _output_tex (e.g., symbol translation overrides).
+        gt_style : dict, optional
+            Style for the HTML preview. Requires show=True.
         """
+        _check_preview_style(show, gt_style)
         label = tab_label or self.tab_label
         if label is None:
             raise ValueError("tab_label must be provided")
@@ -860,7 +877,7 @@ class MTable:
         original_label = self.tab_label
         self.tab_label = label
         try:
-            new_table = self._output_tex(tex_style=tex_style, **kwargs)
+            new_table = self._output_tex(tex_style=tex_style)
         finally:
             self.tab_label = original_label
 
@@ -914,12 +931,10 @@ class MTable:
             f.write(content)
 
         if show:
-            return self._output_gt(**kwargs)
+            return self._output_gt(gt_style=gt_style)
         return None
 
-    def _output_docx(
-        self, docx_style: dict[str, object] | None = None, **kwargs: Any
-    ) -> Any:
+    def _output_docx(self, docx_style: dict[str, object] | None = None) -> Any:
         # Create a new Document
         document = Document()
 
@@ -1265,7 +1280,6 @@ class MTable:
     def _output_tex(
         self,
         tex_style: dict[str, object] | None = None,
-        **kwargs: Any,
     ) -> str:
         # Make a copy of the DataFrame to avoid modifying the original
         dfs = self.df.copy()
@@ -1622,7 +1636,6 @@ class MTable:
     def _output_typst(
         self,
         typst_style: dict[str, object] | None = None,
-        **kwargs: Any,
     ) -> str:
         """
         Generate Typst table code.
@@ -1874,7 +1887,6 @@ class MTable:
     def _output_gt(
         self,
         gt_style: dict[str, object] | None = None,
-        **kwargs: Any,
     ) -> GT:
         # Make a copy of the DataFrame to avoid modifying the original
         dfs = self.df.copy()
@@ -2111,9 +2123,18 @@ class MTable:
           output (which does not use ``text/typst``) gets the Typst table.
         - ``text/typst``: the Typst code, for other consumers.
         """
-        tex_style = self._display_styles.get("tex_style", {})
-        typst_style = self._display_styles.get("typst_style", {})
-        gt_style = self._display_styles.get("gt_style", {})
+        return self._display_bundle()
+
+    def _display_bundle(
+        self,
+        *,
+        tex_style: dict[str, object] | None = None,
+        typst_style: dict[str, object] | None = None,
+        gt_style: dict[str, object] | None = None,
+    ) -> dict[str, str]:
+        tex_style = {**self._display_styles["tex_style"], **(tex_style or {})}
+        typst_style = {**self._display_styles["typst_style"], **(typst_style or {})}
+        gt_style = {**self._display_styles["gt_style"], **(gt_style or {})}
 
         html_output = self._output_gt(gt_style=gt_style).as_raw_html()
         html_output = (

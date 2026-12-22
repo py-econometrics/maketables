@@ -640,6 +640,158 @@ def test_public_export():
     assert mt.MTable is MTable
 
 
+# ---------------------------------------------------------- unknown keywords
+
+
+@pytest.mark.parametrize("cls", ["MTable", "ETable", "DTable", "BTable"])
+def test_constructors_reject_unknown_keyword(cls, fitted_model, simple_df):
+    args = {
+        "MTable": (_frame(),),
+        "ETable": (fitted_model,),
+        "DTable": (simple_df, ["x"]),
+        "BTable": (simple_df, ["x"]),
+    }[cls]
+    extra = {"group": "group"} if cls == "BTable" else {}
+    with pytest.raises(TypeError, match="captoin"):
+        getattr(mt, cls)(*args, captoin="x", **extra)
+
+
+@pytest.mark.parametrize("cls", ["MTable", "ETable", "DTable", "BTable"])
+def test_constructors_forward_documented_keywords(cls, fitted_model, simple_df):
+    args = {
+        "MTable": (_frame(),),
+        "ETable": (fitted_model,),
+        "DTable": (simple_df, ["x"]),
+        "BTable": (simple_df, ["x"]),
+    }[cls]
+    extra = {"group": "group"} if cls == "BTable" else {}
+    t = getattr(mt, cls)(
+        *args,
+        caption="Cap",
+        tab_label="tab:x",
+        rgroup_sep="t",
+        default_paths="out/",
+        tex_style={"tabcolsep": "9pt"},
+        **extra,
+    )
+    assert (t.caption, t.tab_label, t.rgroup_sep) == ("Cap", "tab:x", "t")
+    assert t.default_paths["tex"] == "out/"
+    assert t._display_styles["tex_style"] == {"tabcolsep": "9pt"}
+
+
+@pytest.mark.parametrize("type_", ["gt", "tex", "typst", "docx", "html", "quarto"])
+def test_make_rejects_unknown_keyword(type_):
+    with pytest.raises(TypeError, match="tex_styel"):
+        _table().make(type_, tex_styel={"tabcolsep": "9pt"})
+
+
+def test_make_accepts_style_keywords():
+    t = _table()
+    assert "9pt" in t.make("tex", tex_style={"tabcolsep": "9pt"})
+    assert "50%" in t.make("html", gt_style={"table_width": "50%"})
+
+
+@pytest.mark.parametrize(
+    ("target", "style"),
+    [
+        ("tex", "gt_style"),
+        ("typst", "docx_style"),
+        ("docx", "tex_style"),
+        ("gt", "tex_style"),
+        ("html", "typst_style"),
+        (None, "docx_style"),
+    ],
+)
+def test_make_rejects_unrelated_styles(target, style):
+    with pytest.raises(TypeError, match=style):
+        _table().make(target, **{style: {}})
+
+
+def test_quarto_styles_follow_target(monkeypatch):
+    table = _table()
+    monkeypatch.setattr(table, "_resolve_quarto_output_type", lambda: "tex")
+    with pytest.raises(TypeError, match="gt_style"):
+        table.make("quarto", gt_style={})
+    assert "9pt" in table.make("quarto", tex_style={"tabcolsep": "9pt"})
+
+
+def test_make_styles_apply_only_to_current_display():
+    table = _table(tex_style={"texlocation": "b"})
+    with mock.patch("maketables.mtable.display") as disp:
+        table.make(
+            tex_style={"tabcolsep": "9pt"},
+            gt_style={"table_width": "57%"},
+            typst_style={"notes_font_size": "7pt"},
+        )
+    bundle = disp.call_args.args[0]
+    assert "9pt" in bundle["text/latex"]
+    assert "[b]" in bundle["text/latex"]
+    assert "57%" in bundle["text/html"]
+    assert "7pt" in bundle["text/typst"]
+    assert "9pt" not in table._repr_mimebundle_()["text/latex"]
+
+
+@pytest.mark.parametrize("target", ["tex", "docx", "typst"])
+def test_unused_preview_style_preserves_file(tmp_path, target):
+    path = tmp_path / f"existing.{target}"
+    path.write_text("original")
+    table = _table()
+    with pytest.raises(TypeError, match="gt_style"):
+        table.save(target, str(path), replace=True, show=False, gt_style={})
+    with pytest.raises(TypeError, match="gt_style"):
+        getattr(table, f"update_{target}")(str(path), show=False, gt_style={})
+    assert path.read_text() == "original"
+
+
+@pytest.mark.parametrize("target", ["tex", "docx", "typst"])
+def test_update_styles_preview_only_when_shown(tmp_path, target):
+    path = tmp_path / f"table.{target}"
+    update = getattr(_table(), f"update_{target}")
+    shown = update(str(path), show=True, gt_style={"table_width": "57%"})
+    assert "57%" in shown.as_raw_html()
+    assert path.exists()
+
+
+def test_save_styles_follow_outputs(tmp_path):
+    path = tmp_path / "t.html"
+    with pytest.raises(TypeError, match="tex_style"):
+        _table().save("html", str(path), tex_style={})
+    assert not path.exists()
+    assert (
+        _table().save("html", str(path), show=False, gt_style={"table_width": "57%"})
+        is None
+    )
+    assert "57%" in path.read_text()
+
+
+@pytest.mark.parametrize("type_", ["tex", "typst", "docx", "html"])
+def test_save_rejects_unknown_keyword(tmp_path, type_):
+    with pytest.raises(TypeError, match="gt_stlye"):
+        _table().save(type_, file_name=str(tmp_path / "t"), gt_stlye={})
+    assert not list(tmp_path.iterdir())
+
+
+def test_save_accepts_style_keywords(tmp_path):
+    shown = _table().save(
+        "tex",
+        file_name=str(tmp_path / "t"),
+        tex_style={"tabcolsep": "9pt"},
+        gt_style={"table_width": "50%"},
+    )
+    assert "9pt" in (tmp_path / "t.tex").read_text()
+    assert "50%" in shown.as_raw_html()
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [("update_tex", ".tex"), ("update_typst", ".typ"), ("update_docx", ".docx")],
+)
+def test_update_rejects_unknown_keyword(tmp_path, method, suffix):
+    with pytest.raises(TypeError, match="shwo"):
+        getattr(_table(), method)(file_name=str(tmp_path / f"t{suffix}"), shwo=True)
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("value", [True, False])
 @pytest.mark.parametrize("cls", ["ETable", "DTable", "DTable_byrow", "BTable"])
 def test_subclasses_forward_rgroup_display(cls, value, fitted_model, simple_df):
