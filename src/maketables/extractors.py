@@ -198,11 +198,15 @@ class ModelExtractor(Protocol):
 
 
 _EXTRACTOR_REGISTRY: list[ModelExtractor] = []
+_BUILTIN_EXTRACTORS: list[ModelExtractor] = []
 
 
 def register_extractor(extractor: ModelExtractor) -> None:
     """
     Register a model extractor in the global registry.
+
+    User registrations take priority over model plug-ins and built-ins.
+    The first registered extractor that accepts the model wins.
 
     Args:
         extractor: ModelExtractor instance to register.
@@ -210,9 +214,15 @@ def register_extractor(extractor: ModelExtractor) -> None:
     _EXTRACTOR_REGISTRY.append(extractor)
 
 
+def _register_builtin(extractor: ModelExtractor) -> None:
+    """Register a fallback for models without a user extractor or plug-in."""
+    _BUILTIN_EXTRACTORS.append(extractor)
+
+
 def clear_extractors() -> None:
-    """Clear all registered extractors from the registry."""
+    """Clear user and built-in extractors. Model plug-ins remain available."""
     _EXTRACTOR_REGISTRY.clear()
+    _BUILTIN_EXTRACTORS.clear()
 
 
 class PluginExtractor:
@@ -317,9 +327,8 @@ def get_extractor(model: Any) -> ModelExtractor:
     """
     Find and return the appropriate extractor for a given model.
 
-    Strategy (in order):
-    1. Check registered extractors (package-specific implementations)
-    2. Check for plug-in format (__maketables_coef_table__ attribute)
+    Try user extractors in registration order, then the model's plug-in
+    attributes, then built-in extractors. The first match wins.
 
     The plug-in format allows external packages to integrate without modifying
     maketables.
@@ -338,31 +347,23 @@ def get_extractor(model: Any) -> ModelExtractor:
         TypeError: If no registered extractor or plug-in format can handle
             the model type.
     """
-    for ex in _EXTRACTOR_REGISTRY:
+    for ex in (*_EXTRACTOR_REGISTRY, PluginExtractor(), *_BUILTIN_EXTRACTORS):
         try:
             if ex.can_handle(model):
                 return ex
         except Exception:
             continue
 
-    # Check for plug-in format as fallback
-    plugin_extractor = PluginExtractor()
-    try:
-        if plugin_extractor.can_handle(model):
-            return plugin_extractor
-    except Exception:
-        pass
-
-    # Build helpful error message
+    registered = _EXTRACTOR_REGISTRY + _BUILTIN_EXTRACTORS
     model_type = type(model).__name__
     model_module = type(model).__module__
 
     error_msg = (
         f"No extractor available for model type: {model_type} from {model_module}\n\n"
-        f"Registered extractors ({len(_EXTRACTOR_REGISTRY)}):\n"
+        f"Registered extractors ({len(registered)}):\n"
     )
 
-    for i, extractor in enumerate(_EXTRACTOR_REGISTRY, 1):
+    for i, extractor in enumerate(registered, 1):
         extractor_name = type(extractor).__name__
         error_msg += f"  {i}. {extractor_name}\n"
 
@@ -1271,9 +1272,9 @@ class LinearmodelsExtractor:
 
 # Register built-ins
 clear_extractors()
-register_extractor(PyFixestExtractor())
-register_extractor(LinearmodelsExtractor())
-register_extractor(StatsmodelsExtractor())
+_register_builtin(PyFixestExtractor())
+_register_builtin(LinearmodelsExtractor())
+_register_builtin(StatsmodelsExtractor())
 
 
 class LifelinesExtractor:
@@ -1518,4 +1519,4 @@ class LifelinesExtractor:
 
 
 # Register lifelines extractor
-register_extractor(LifelinesExtractor())
+_register_builtin(LifelinesExtractor())

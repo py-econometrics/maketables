@@ -60,12 +60,14 @@ mt.ETable([res]).make("tex")                     # also "docx", "typst"
 
 ## How detection works
 
-`ETable` looks up an extractor for each model. Built-in extractors handle
-pyfixest, statsmodels, linearmodels and lifelines; any other object that has a
-`__maketables_coef_table__` attribute is handled by the plug-in extractor. Check
-with `maketables.get_extractor(res)`, which returns a `PluginExtractor` instance
-for plug-in objects, and `maketables.inspect_model(res)`, which prints what
-maketables reads from the object.
+For each model, `ETable` tries user extractors in registration order.
+If none accepts the model, MakeTables checks for `__maketables_coef_table__`
+before trying built-in extractors. This lets a plug-in supply its own
+coefficients even if it also exposes `params`, `bse` and `pvalues` like a
+statsmodels result.
+
+Use `maketables.get_extractor(res)` to see which extractor won and
+`maketables.inspect_model(res)` to see what it reads.
 
 ## Attributes
 
@@ -136,6 +138,8 @@ text. `maketables.inspect_model()` also prints the `vcov_info` values.
 
 If you cannot add attributes to the result class (e.g. for a third-party
 package), implement the `maketables.ModelExtractor` protocol in a separate class
-and register it with `maketables.register_extractor(MyExtractor())`. See the
+and register it with `maketables.register_extractor(MyExtractor())`.
+The first match wins, so keep `can_handle()` specific to the models you want
+to override. See the
 [documentation on adding model classes](https://py-econometrics.github.io/maketables/docs/AddingModelClasses.html)
 for both approaches in detail.

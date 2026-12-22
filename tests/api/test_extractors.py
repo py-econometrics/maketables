@@ -23,6 +23,7 @@ from maketables.extractors import (
 @pytest.fixture
 def clean_registry(monkeypatch):
     """Run with an isolated registry; the global one is restored afterwards."""
+    monkeypatch.setattr(ex, "_BUILTIN_EXTRACTORS", [])
     monkeypatch.setattr(ex, "_EXTRACTOR_REGISTRY", [])
     return ex._EXTRACTOR_REGISTRY
 
@@ -43,7 +44,7 @@ class _DummyExtractor:
 
 
 def test_builtin_extractors_registered_in_order():
-    names = [type(e).__name__ for e in ex._EXTRACTOR_REGISTRY]
+    names = [type(e).__name__ for e in ex._BUILTIN_EXTRACTORS]
     assert names[:3] == [
         "PyFixestExtractor",
         "LinearmodelsExtractor",
@@ -56,6 +57,41 @@ def test_register_extractor_appends_and_is_used(clean_registry):
     register_extractor(mine)
     assert clean_registry == [mine]
     assert get_extractor(_Dummy()) is mine
+
+
+@pytest.fixture
+def builtin_registry(monkeypatch):
+    """Run with a copy of the real registry (built-ins included)."""
+    monkeypatch.setattr(ex, "_BUILTIN_EXTRACTORS", list(ex._BUILTIN_EXTRACTORS))
+    monkeypatch.setattr(ex, "_EXTRACTOR_REGISTRY", [])
+    return ex._EXTRACTOR_REGISTRY
+
+
+def test_registered_extractor_overrides_builtin(builtin_registry, statsmodels_ols):
+    # The docs example: a user extractor for statsmodels OLS results.
+    from statsmodels.regression.linear_model import RegressionResultsWrapper
+
+    class MyStatsmodelsExtractor(StatsmodelsExtractor):
+        def can_handle(self, model):
+            return isinstance(model, RegressionResultsWrapper)
+
+        def depvar(self, model):
+            return "custom"
+
+    mine = MyStatsmodelsExtractor()
+    register_extractor(mine)
+    assert get_extractor(statsmodels_ols) is mine
+    from maketables import ETable
+
+    assert "custom" in ETable(statsmodels_ols).make("tex")
+
+
+def test_registered_extractors_precede_builtins_in_order(builtin_registry):
+    first, second = _DummyExtractor(), _DummyExtractor()
+    register_extractor(first)
+    register_extractor(second)
+    assert builtin_registry == [first, second]
+    assert get_extractor(_Dummy()) is first
 
 
 def test_get_extractor_first_match_wins_and_skips_failing(clean_registry):
@@ -90,6 +126,63 @@ def test_get_extractor_falls_back_to_plugin(clean_registry):
         __maketables_coef_table__ = pd.DataFrame({"b": [1.0]}, index=["x"])
 
     assert isinstance(get_extractor(Plug()), PluginExtractor)
+
+
+class _DuckTypedPlugin:
+    """Plug-in object that also has statsmodels-style params/bse/pvalues."""
+
+    params = pd.Series([1.0, 2.0], index=["a", "b"])
+    bse = pd.Series([0.1, 0.1], index=["a", "b"])
+    pvalues = pd.Series([0.5, 0.5], index=["a", "b"])
+    __maketables_depvar__ = "outcome"
+
+    @property
+    def __maketables_coef_table__(self):
+        return pd.DataFrame(
+            {"b": [9.0, 8.0], "se": [1.0, 1.0], "t": [9.0, 8.0], "p": [0.0, 0.0]},
+            index=["a", "b"],
+        )
+
+    def __maketables_stat__(self, key):
+        return 123 if key == "N" else None
+
+
+def test_plugin_wins_over_builtin_duck_typing():
+    # Uses the real registry: the statsmodels extractor's can_handle() also
+    # accepts this object, but the plug-in attributes are an explicit opt-in.
+    m = _DuckTypedPlugin()
+    assert StatsmodelsExtractor().can_handle(m)
+    e = get_extractor(m)
+    assert isinstance(e, PluginExtractor)
+    assert e.coef_table(m)["b"].tolist() == [9.0, 8.0]
+    assert e.stat(m, "N") == 123
+    assert e.depvar(m) == "outcome"
+
+
+def test_registered_extractor_overrides_plugin(builtin_registry):
+    model = _DuckTypedPlugin()
+    mine = StatsmodelsExtractor()
+    register_extractor(mine)
+    chosen = get_extractor(model)
+    assert chosen is mine
+    assert chosen.coef_table(model)["b"].tolist() == [1.0, 2.0]
+
+
+def test_clear_preserves_model_plugin_only(builtin_registry, statsmodels_ols):
+    register_extractor(_DummyExtractor())
+    ex.clear_extractors()
+    with pytest.raises(TypeError, match=r"Registered extractors \(0\)"):
+        get_extractor(statsmodels_ols)
+    assert isinstance(get_extractor(_DuckTypedPlugin()), PluginExtractor)
+
+
+def test_plugin_values_reach_etable():
+    from maketables import ETable
+
+    tex = ETable(_DuckTypedPlugin(), model_stats=["N"]).make("tex")
+    assert "9.000" in tex
+    assert "123" in tex
+    assert "outcome" in tex
 
 
 def test_get_extractor_plugin_check_exception_is_swallowed(clean_registry):
