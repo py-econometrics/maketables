@@ -52,6 +52,18 @@ class TestEtableCells:
         assert "&lt;b&gt;bold&lt;/b&gt;" in html
         assert "<b>bold</b>" not in html
 
+    def test_hidden_rgroup_labels_stripped_from_html_dom(self, fitted_model):
+        html = _gt_html(mt.ETable([fitted_model]))
+        # Strip <style> blocks to simulate sanitized HTML viewers (JupyterLab/GitHub)
+        no_style = re.sub(r"<style[^>]*>.*?</style>", "", html, flags=re.DOTALL)
+        visible_group_cells = re.findall(
+            r'<th[^>]*class="[^"]*gt_group_heading[^"]*"[^>]*>(.*?)</th>',
+            no_style,
+            flags=re.DOTALL,
+        )
+        assert visible_group_cells == [""] * len(visible_group_cells)
+        assert 'style="text-align: justify;"' in no_style
+
 
 class TestHeaders:
     """Model headers, depvar labels and spanners, which GT always escapes."""

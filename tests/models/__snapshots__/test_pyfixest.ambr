@@ -37,7 +37,7 @@
    #STABLE_ID .gt_striped { background-color: rgba(128,128,128,0.05); }
    #STABLE_ID .gt_table_body { border-top-style: solid; border-top-width: 0px; border-top-color: black; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: black; }
    #STABLE_ID .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
-   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: justify; }
    #STABLE_ID .gt_left { text-align: left; }
    #STABLE_ID .gt_center { text-align: center; }
    #STABLE_ID .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
@@ -64,21 +64,21 @@
   </thead>
   <tbody class="gt_table_body">
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="2">coef</th>
+      <th class="gt_group_heading" colspan="2"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">x</th>
       <td class="gt_row gt_center">1.994*** <br> (0.011)</td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="2">fe</th>
+      <th class="gt_group_heading" colspan="2"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">group</th>
       <td class="gt_row gt_center">x</td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="2">stats</th>
+      <th class="gt_group_heading" colspan="2"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">Observations</th>
@@ -92,7 +92,7 @@
     <tfoot class="gt_sourcenotes">
     
     <tr>
-      <td class="gt_sourcenote" colspan="2">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
+      <td class="gt_sourcenote" colspan="2" style="text-align: justify;">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
     </tr>
   
   </tfoot>
@@ -202,7 +202,7 @@
    #STABLE_ID .gt_striped { background-color: rgba(128,128,128,0.05); }
    #STABLE_ID .gt_table_body { border-top-style: solid; border-top-width: 0px; border-top-color: black; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: black; }
    #STABLE_ID .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
-   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: justify; }
    #STABLE_ID .gt_left { text-align: left; }
    #STABLE_ID .gt_center { text-align: center; }
    #STABLE_ID .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
@@ -230,7 +230,7 @@
   </thead>
   <tbody class="gt_table_body">
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="3">coef</th>
+      <th class="gt_group_heading" colspan="3"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">x</th>
@@ -248,7 +248,7 @@
       <td class="gt_row gt_center">0.010 <br> (0.015)</td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="3">stats</th>
+      <th class="gt_group_heading" colspan="3"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">Observations</th>
@@ -264,7 +264,7 @@
     <tfoot class="gt_sourcenotes">
     
     <tr>
-      <td class="gt_sourcenote" colspan="3">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
+      <td class="gt_sourcenote" colspan="3" style="text-align: justify;">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
     </tr>
   
   </tfoot>
@@ -375,7 +375,7 @@
    #STABLE_ID .gt_striped { background-color: rgba(128,128,128,0.05); }
    #STABLE_ID .gt_table_body { border-top-style: solid; border-top-width: 0px; border-top-color: black; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: black; }
    #STABLE_ID .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
-   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: justify; }
    #STABLE_ID .gt_left { text-align: left; }
    #STABLE_ID .gt_center { text-align: center; }
    #STABLE_ID .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
@@ -402,7 +402,7 @@
   </thead>
   <tbody class="gt_table_body">
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="2">coef</th>
+      <th class="gt_group_heading" colspan="2"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">x</th>
@@ -413,7 +413,7 @@
       <td class="gt_row gt_center">0.131*** <br> (0.021)</td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="2">stats</th>
+      <th class="gt_group_heading" colspan="2"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">Observations</th>
@@ -427,7 +427,7 @@
     <tfoot class="gt_sourcenotes">
     
     <tr>
-      <td class="gt_sourcenote" colspan="2">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
+      <td class="gt_sourcenote" colspan="2" style="text-align: justify;">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
     </tr>
   
   </tfoot>
@@ -534,7 +534,7 @@
    #STABLE_ID .gt_striped { background-color: rgba(128,128,128,0.05); }
    #STABLE_ID .gt_table_body { border-top-style: solid; border-top-width: 0px; border-top-color: black; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: black; }
    #STABLE_ID .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
-   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+   #STABLE_ID .gt_sourcenote { font-size: 10px; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: justify; }
    #STABLE_ID .gt_left { text-align: left; }
    #STABLE_ID .gt_center { text-align: center; }
    #STABLE_ID .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
@@ -566,7 +566,7 @@
   </thead>
   <tbody class="gt_table_body">
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="7">coef</th>
+      <th class="gt_group_heading" colspan="7"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">X1</th>
@@ -596,7 +596,7 @@
       <td class="gt_row gt_center"></td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="7">fe</th>
+      <th class="gt_group_heading" colspan="7"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">f1</th>
@@ -617,7 +617,7 @@
       <td class="gt_row gt_center">x</td>
     </tr>
     <tr class="gt_group_heading_row">
-      <th class="gt_group_heading" colspan="7">stats</th>
+      <th class="gt_group_heading" colspan="7"></th>
     </tr>
     <tr>
       <th class="gt_row gt_left gt_stub">Observations</th>
@@ -641,7 +641,7 @@
     <tfoot class="gt_sourcenotes">
     
     <tr>
-      <td class="gt_sourcenote" colspan="7">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
+      <td class="gt_sourcenote" colspan="7" style="text-align: justify;">Significance levels: * p &lt; 0.1, ** p &lt; 0.05, *** p &lt; 0.01. Format of coefficient cell: Coefficient   (Std. Error)</td>
     </tr>
   
   </tfoot>
