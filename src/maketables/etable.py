@@ -66,7 +66,10 @@ class ETable(MTable):
         Shape: {key: list_of_per_model_lists}, where for each key in coef_fmt,
         custom_stats[key][i] is a list aligned to model i's coefficient index.
     custom_model_stats : dict, optional
-        Additional bottom rows. Shape: {'Row label': [val_m1, val_m2, ...]}.
+        Additional bottom rows, e.g. {'Controls': ['Yes', None]}. Each row
+        must be a list, tuple, one-dimensional NumPy array, or pandas Series
+        with one scalar per model in model order. Series labels are ignored.
+        Use None for an intentionally blank cell.
     stats_order : {"cs","sc","c","s",""}, optional
         Bottom-panel order: c=custom model statistics, s=model statistics.
         ``"cs"`` preserves the default behavior of showing custom statistics first.
@@ -281,6 +284,27 @@ class ETable(MTable):
                     raise ValueError(
                         f"custom_stats[{key!r}] must have one entry per model."
                     )
+        if custom_model_stats is not None and not isinstance(custom_model_stats, dict):
+            raise TypeError("custom_model_stats must be a dict.")
+        custom_rows = {}
+        for key, values in (custom_model_stats or {}).items():
+            if (
+                not isinstance(values, (list, tuple, np.ndarray, pd.Series))
+                or (isinstance(values, np.ndarray) and values.ndim != 1)
+                or not all(pd.api.types.is_scalar(v) for v in values)
+            ):
+                raise TypeError(
+                    f"custom_model_stats[{key!r}] must be a list, tuple, "
+                    "one-dimensional NumPy array, or pandas Series of scalar values."
+                )
+            if len(values) != len(models):
+                raise ValueError(
+                    f"custom_model_stats[{key!r}] must have one entry per model."
+                )
+            # Otherwise pandas can align built-in statistics to a Series index
+            # and silently move them under the wrong model.
+            custom_rows[key] = list(values)
+
         if model_heads is None:
             # Use sample splits if available
             model_heads = [self._extract_sample_split(m) or "" for m in models]
@@ -378,7 +402,7 @@ class ETable(MTable):
             models=models,
             stat_keys=model_stats,
             stat_labels=model_stats_labels,
-            custom_model_stats=custom_model_stats,
+            custom_model_stats=custom_rows,
             stats_order=stats_order,
             like_index=res.index,
             like_columns=res.columns,

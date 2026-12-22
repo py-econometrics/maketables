@@ -1,5 +1,7 @@
 """Snapshot tests for table statistics."""
 
+import numpy as np
+import pandas as pd
 import pytest
 from helpers import OUTPUT_TYPES, render_table
 
@@ -66,6 +68,50 @@ class TestETableModelStats:
         else:
             actual_rows = table.df.xs("stats").index.tolist()
         assert actual_rows == expected_rows
+
+    @pytest.mark.parametrize("values", [["Yes"], ["Yes", "No", "Yes"]])
+    def test_custom_model_stats_needs_one_entry_per_model(self, fitted_models, values):
+        """A custom_model_stats row must align with the models."""
+        with pytest.raises(ValueError, match="one entry per model"):
+            mt.ETable(fitted_models, custom_model_stats={"Controls": values})
+
+    @pytest.mark.parametrize(
+        "values",
+        ["ab", {"a": 1, "b": 2}, {1, 2}, [[1], [2]], np.array([[1], [2]]), np.array(1)],
+    )
+    def test_custom_model_stats_reject_invalid_rows(self, fitted_models, values):
+        with pytest.raises(TypeError, match="custom_model_stats"):
+            mt.ETable(fitted_models, custom_model_stats={"Controls": values})
+
+    @pytest.mark.parametrize("stats_order", ["cs", "sc"])
+    @pytest.mark.parametrize("index", [[1, 0], ["A", "B"]])
+    def test_custom_rows_follow_model_order(self, simple_df, stats_order, index):
+        import statsmodels.formula.api as smf
+
+        models = [smf.ols("y ~ x", simple_df.iloc[:n]).fit() for n in (5, 8)]
+        controls = pd.Series(["Yes", "No"], index=index)
+        table = mt.ETable(
+            models,
+            model_stats=["N"],
+            custom_model_stats={"Controls": controls},
+            stats_order=stats_order,
+        )
+        stats = table.df.loc["stats"]
+        assert stats.loc["Observations"].tolist() == ["5", "8"]
+        assert stats.loc["Controls"].tolist() == ["Yes", "No"]
+        assert list(stats.index) == (
+            ["Controls", "Observations"]
+            if stats_order == "cs"
+            else ["Observations", "Controls"]
+        )
+
+    @pytest.mark.parametrize("row", [list, tuple, np.array, pd.Series])
+    def test_custom_rows_allow_explicit_missing_values(self, fitted_models, row):
+        values = {"Controls": row(["Yes", None])}
+        original = values["Controls"]
+        table = mt.ETable(fitted_models, custom_model_stats=values)
+        assert values["Controls"] is original
+        assert "Controls & Yes &  " in table.make("tex")
 
     def test_stats_order_rejects_invalid_value(self, fitted_model):
         """Reject unsupported model-statistic block orders."""
