@@ -679,6 +679,7 @@ class PyStataExtractor:
             "nobs": "N",
             "r_squared": "r2",
             "adj_r_squared": "r2_a",
+            "fvalue": "F",
             "f_pvalue": None,  # Would need to calculate from F and df
             "pseudo_r2": "r2",  # For models where this applies
         }

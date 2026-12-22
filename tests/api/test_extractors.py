@@ -881,3 +881,16 @@ class TestInspectModel:
         assert "- empty" not in out
         assert "(no statistics extracted)" in out
         assert "Error: no depvar" in out
+
+
+@pytest.mark.parametrize(
+    ("stats", "expected"), [({"F": 12.5}, 12.5), ({"chi2": 8.0}, None)]
+)
+def test_pystata_fvalue(stats, expected):
+    """Only a reported F statistic should populate fvalue."""
+    from maketables.pystata_extractor import PyStataExtractor, StataResultWrapper
+
+    model = StataResultWrapper(pd.DataFrame(), stats, "y")
+    extractor = PyStataExtractor()
+    assert extractor.stat(model, "fvalue") == expected
+    assert extractor.stat(model, "f_pvalue") is None
