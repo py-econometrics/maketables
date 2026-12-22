@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- PyStata tables can display 90% or 95% confidence intervals reported by Stata. Extract results immediately after estimation. If the reported table is absent, mismatched, or transformed, only coefficient estimates are shown.
+
 ### Fixed
 - `BTable` with `fixed_effects` reported the wrong balance p-value: the joint test assumed the first coefficient was the intercept, which a fixed-effects model does not have, so it dropped the first group indicator (with two groups it raised `IndexError`). The test now excludes only the intercept when present. Several fixed effects are now joined with `+` (they were joined with `.`, which pyfixest rejects)
 - `MTable(notes=None)` raised `TypeError` in DOCX output while LaTeX, Typst and HTML accept it. DOCX now treats `None` like an empty note

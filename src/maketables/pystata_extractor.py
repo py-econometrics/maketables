@@ -28,6 +28,7 @@ Example Usage:
     table = mt.ETable([result], caption="Stata Regression Results")
 """
 
+import re
 from typing import Any, cast
 
 import numpy as np
@@ -93,7 +94,10 @@ class StataResultWrapper:
         """
         Create wrapper from current Stata estimation results.
 
-        Extracts results from Stata's e() system after running an estimation command.
+        Call immediately after estimation, before another command replaces
+        r(table). For 90% or 95% intervals, request the level in Stata and
+        use matching tokens such as `coef_fmt="b [ci90l, ci90u]"`. Only the
+        reported level is available. Other levels display as dashes.
 
         Parameters
         ----------
@@ -184,8 +188,6 @@ class StataResultWrapper:
         str
             Formulaic/patsy-style expression
         """
-        import re
-
         # Handle intercept first
         if stata_name == "_cons":
             return "Intercept"
@@ -240,12 +242,56 @@ class StataResultWrapper:
         return stata_name
 
     @staticmethod
+    def _reported_statistics(
+        names: list[str], coefficients: np.ndarray
+    ) -> dict[str, list[float]]:
+        """Read inference only from a matching, untransformed Stata table."""
+        if not names or len(names) != len(coefficients):
+            return {}
+        try:
+            from sfi import Matrix, Missing  # ty: ignore[unresolved-import]
+
+            # r() can be replaced independently of the current estimation.
+            table = np.asarray(Matrix.get("r(table)"), dtype=float)
+            rows = Matrix.getRowNames("r(table)")
+            if (
+                names != Matrix.getColNames("r(table)")
+                or table.shape != (len(rows), len(names))
+                or len(set(rows)) != len(rows)
+                or not np.array_equal(table[rows.index("b")], coefficients)
+                or ("eform" in rows and table[rows.index("eform")].any())
+            ):
+                return {}
+        except (ImportError, ValueError, TypeError, IndexError, KeyError):
+            return {}
+
+        fields = {"se": "se", "t": "t" if "t" in rows else "z", "p": "pvalue"}
+        if "ll" in rows and "ul" in rows:
+            try:
+                from sfi import Scalar  # ty: ignore[unresolved-import]
+
+                level = Scalar.getValue("r(level)")
+            except (ImportError, ValueError, TypeError, KeyError):
+                level = None
+            if level in (90, 95):
+                fields[f"ci{int(level)}l"] = "ll"
+                fields[f"ci{int(level)}u"] = "ul"
+        return {
+            key: [
+                np.nan if Missing.isMissing(float(x)) else float(x)
+                for x in table[rows.index(row)]
+            ]
+            for key, row in fields.items()
+            if row in rows
+        }
+
+    @staticmethod
     def _extract_coefficients(
         formulaic_names: bool = True, use_var_labels: bool = True
     ) -> pd.DataFrame:
-        """Extract coefficient table from Stata's e(b)/e(V) matrices via sfi."""
+        """Extract coefficient table from Stata's e(b) and r(table) matrices via sfi."""
         try:
-            from sfi import Matrix  # ty: ignore[unresolved-import]
+            from sfi import Matrix, Missing  # ty: ignore[unresolved-import]
 
             # Extract coefficient values using sfi.Matrix (more robust)
             b_matrix = Matrix.get("e(b)")
@@ -259,130 +305,40 @@ class StataResultWrapper:
                 else np.array(b_matrix).flatten()
             )
 
-            # Try to extract complete coefficient table directly from Stata's r(table)
-            # This contains coefficients, standard errors, t-stats, p-values, etc.
             try:
-                r_table = Matrix.get("r(table)")
-                if r_table is not None and len(r_table) >= 4:
-                    table_array = np.array(r_table)
-                    # r(table) structure: [coeffs, std_errors, t_stats, p_values, ...]
-                    std_errors = table_array[1, :]  # Row 1: standard errors
-                    t_stats = table_array[2, :]  # Row 2: t-statistics (from Stata)
-                    p_values = table_array[3, :]  # Row 3: p-values (from Stata)
-                else:
-                    raise ValueError(
-                        "r(table) not available, falling back to manual calculation"
+                names = Matrix.getColNames("e(b)")
+            except (ValueError, KeyError):
+                names = []
+            reported = StataResultWrapper._reported_statistics(names, coef_vals)
+            df = pd.DataFrame({"b": coef_vals})
+            for key in ("se", "t", "p", "ci95l", "ci95u", "ci90l", "ci90u"):
+                df[key] = reported.get(key, np.nan)
+
+            # Stata encodes missing values as finite numbers, including in e(b).
+            df.loc[df["b"].map(Missing.isMissing), :] = np.nan
+
+            # Filter reference categories once for all statistics and bounds.
+            if names and len(names) == len(df):
+                keep = [
+                    i for i, name in enumerate(names) if not re.search(r"\d+b\.", name)
+                ]
+                value_labels = (
+                    StataResultWrapper._extract_value_labels()
+                    if formulaic_names and use_var_labels
+                    else {}
+                )
+                labels = [
+                    StataResultWrapper._convert_stata_to_formulaic(
+                        names[i], value_labels
                     )
-            except Exception:
-                # Fallback: calculate from variance-covariance matrix
-                vcov_matrix = Matrix.get("e(V)")
-                if vcov_matrix is not None and len(vcov_matrix) > 0:
-                    vcov_array = np.array(vcov_matrix)
-                    std_errors = np.sqrt(np.diag(vcov_array))
-                    # Calculate t-statistics manually
-                    t_stats = coef_vals / std_errors
-                    # Use normal approximation for p-values
-                    # (Stata default for large samples)
-                    from scipy.stats import norm
-
-                    p_values = 2 * (1 - norm.cdf(np.abs(t_stats)))
-                else:
-                    std_errors = t_stats = p_values = None
-
-            # Create DataFrame
-            data = {"b": coef_vals}
-
-            if std_errors is not None:
-                data["se"] = std_errors
-
-            if t_stats is not None:
-                data["t"] = t_stats
-
-            if p_values is not None:
-                data["p"] = p_values
-
-            # Extract coefficient names using sfi.Matrix to get colnames from e(b)
-            # This works for all estimation commands (regress, xtreg, logit, etc.)
-            try:
-                from sfi import Matrix  # ty: ignore[unresolved-import]
-
-                # Get coefficient matrix colnames - this is the robust Stata way
-                coef_names = Matrix.getColNames("e(b)")
-                if coef_names and len(coef_names) == len(coef_vals):
-                    # Filter out base categories (reference levels) that end with 'b.'
-                    # These are Stata's base categories that are always zero
-                    # and not displayed
-                    filtered_indices = []
-                    filtered_coef_vals = []
-                    filtered_std_errors = []
-                    filtered_t_stats = []
-                    filtered_p_values = []
-
-                    for i, name in enumerate(coef_names):
-                        # Skip coefficients that match Stata's base category pattern
-                        # Base categories have pattern:
-                        # digit + 'b' + '.' (e.g., '1b.price_cat', '0b.foreign')
-                        import re
-
-                        if re.search(r"\d+b\.", name):
-                            # Filtered out: base category (reference level)
-                            continue
-
-                        # Convert coefficient names based on user preference
-                        if formulaic_names:
-                            # Extract value labels if requested
-                            value_labels = (
-                                StataResultWrapper._extract_value_labels()
-                                if use_var_labels
-                                else {}
-                            )
-                            display_name = (
-                                StataResultWrapper._convert_stata_to_formulaic(
-                                    name, value_labels
-                                )
-                            )
-                        else:
-                            # Keep original Stata names, just rename _cons to Intercept
-                            display_name = "Intercept" if name == "_cons" else name
-                        filtered_indices.append(display_name)
-                        filtered_coef_vals.append(coef_vals[i])
-
-                        if std_errors is not None:
-                            filtered_std_errors.append(std_errors[i])
-                        if t_stats is not None:
-                            filtered_t_stats.append(t_stats[i])
-                        if p_values is not None:
-                            filtered_p_values.append(p_values[i])
-
-                    # Update arrays with filtered data
-                    coef_vals = np.array(filtered_coef_vals)
-                    if std_errors is not None:
-                        std_errors = np.array(filtered_std_errors)
-                    if t_stats is not None:
-                        t_stats = np.array(filtered_t_stats)
-                    if p_values is not None:
-                        p_values = np.array(filtered_p_values)
-                    index = filtered_indices
-                else:
-                    # Fallback to generic names if colnames extraction fails
-                    index = [f"coef{i + 1}" for i in range(len(coef_vals))]
-            except Exception:
-                # Final fallback if sfi.Matrix is not available
-                index = [f"coef{i + 1}" for i in range(len(coef_vals))]
-
-            # Rebuild data dictionary with filtered arrays
-            data = {"b": coef_vals}
-
-            if std_errors is not None and len(std_errors) > 0:
-                data["se"] = std_errors
-
-            if t_stats is not None and len(t_stats) > 0:
-                data["t"] = t_stats
-
-            if p_values is not None and len(p_values) > 0:
-                data["p"] = p_values
-
-            df = pd.DataFrame(data, index=cast("Any", index))
+                    if formulaic_names
+                    else ("Intercept" if names[i] == "_cons" else names[i])
+                    for i in keep
+                ]
+                df = df.iloc[keep].copy()
+                df.index = pd.Index(labels)
+            else:
+                df.index = pd.Index([f"coef{i + 1}" for i in range(len(df))])
             df.index.name = "Coefficient"
 
         except Exception:
