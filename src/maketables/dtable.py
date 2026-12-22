@@ -58,16 +58,18 @@ class DTable(MTable):
         applied when format_spec is None or when specific statistics are not
         specified in format_spec. Default is 2. Counts are shown as integers
         unless format_spec says otherwise.
-    notes : str
-        Table notes to be displayed at the bottom of the table.
+    notes : str | None, optional
+        Omit notes or pass "" to allow automatic notes when statistic names
+        are hidden. Pass None to suppress notes or a nonempty string for
+        a custom note.
     counts_row_below : bool
         Whether to display the number of observations at the bottom of the table.
         Will only be carried out when each var has the same number of obs and when
         byrow is None. The default is False
     hide_stats : bool
         Whether to hide the names of the statistics in the table header. When stats
-        are hidden and the user provides no notes string the labels of the stats are
-        listed in the table notes. The default is False.
+        are hidden and notes is "", their labels appear in the table notes.
+        The default is False.
     observed : bool
         Whether to only consider the observed categories of categorical variables
         when grouping. The default is False.
@@ -91,7 +93,7 @@ class DTable(MTable):
         stats_labels: dict | None = None,
         format_spec: dict | None = None,
         digits: int = 2,
-        notes: str = "",
+        notes: str | None = "",
         counts_row_below: bool = False,
         hide_stats: bool = False,
         observed: bool = False,
@@ -310,10 +312,9 @@ class DTable(MTable):
             if hide_stats:
                 res.columns = res.columns.droplevel(-1)
                 if notes == "":
-                    notes = (
+                    notes = _end_sentence(
                         "Note: Displayed statistics are "
                         + ", ".join([stats_dict.get(k, k) for k in stats])
-                        + "."
                     )
 
         res = res.fillna("")
@@ -326,12 +327,12 @@ class DTable(MTable):
             new_index[-1] = ("nobs", stats_dict["count"])
             res.index = pd.MultiIndex.from_tuples(new_index)
 
-        rgroup_display = byrow is not None
+        kwargs.setdefault("rgroup_display", byrow is not None)
 
         # --- End dtable logic ---
 
         # Call MTable constructor with processed table and metadata
-        super().__init__(res, notes=notes, rgroup_display=rgroup_display, **kwargs)
+        super().__init__(res, notes=notes, **kwargs)
 
     def _format_number(
         self, x: float, format_spec: str | None = None, digits: int = 2
@@ -360,6 +361,11 @@ class DTable(MTable):
         except (ValueError, TypeError):
             # fallback to sensible default
             return self._format_number(x, None, digits=digits)
+
+
+def _end_sentence(text: str) -> str:
+    """End a note sentence with one period, also after labels like "Std. Dev."."""
+    return text if text.endswith(".") else text + "."
 
 
 def _relabel_index(
