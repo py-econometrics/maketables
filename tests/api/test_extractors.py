@@ -504,15 +504,82 @@ class TestLinearmodelsExtractor:
         assert e.stat(linearmodels_panelols, "r2_within") == pytest.approx(
             linearmodels_panelols.rsquared_within
         )
+        # Clustered fixture: F follows the covariance estimator
         assert e.stat(linearmodels_panelols, "fvalue") == pytest.approx(
-            linearmodels_panelols.f_statistic.stat
+            linearmodels_panelols.f_statistic_robust.stat
         )
         assert e.stat(linearmodels_panelols, "f_pvalue") == pytest.approx(
-            linearmodels_panelols.f_statistic.pval
+            linearmodels_panelols.f_statistic_robust.pval
         )
         assert e.stat(linearmodels_panelols, "nope") is None
         sup = e.supported_stats(linearmodels_panelols)
         assert {"N", "r2", "r2_within", "fvalue"} <= sup
+
+    @pytest.mark.parametrize(
+        ("cov_type", "kwargs"),
+        [
+            ("unadjusted", {}),
+            ("robust", {}),
+            ("clustered", {"cluster_entity": True}),
+            ("kernel", {}),
+        ],
+    )
+    def test_panel_fvalue_follows_cov_type(self, panel_df, cov_type, kwargs):
+        from linearmodels import PanelOLS
+
+        res = PanelOLS.from_formula("y ~ x1 + x2 + EntityEffects", panel_df).fit(
+            cov_type=cov_type, **kwargs
+        )
+        # Wald test of all slopes = 0 with the reported covariance, divided by
+        # the number of restrictions (PanelOLS defaults to debiased=True)
+        b = res.params.to_numpy()
+        wald_f = b @ np.linalg.solve(res.cov.to_numpy(), b) / len(b)
+        e = LinearmodelsExtractor()
+        assert e.stat(res, "fvalue") == pytest.approx(wald_f)
+        if cov_type == "unadjusted":
+            # the classical F, unchanged
+            assert e.stat(res, "fvalue") == pytest.approx(res.f_statistic.stat)
+        else:
+            assert e.stat(res, "fvalue") != pytest.approx(res.f_statistic.stat)
+        assert e.stat(res, "f_pvalue") == pytest.approx(res.f_statistic_robust.pval)
+
+    def test_panel_unadjusted_not_debiased_keeps_classical_f(self, panel_df):
+        from linearmodels import PanelOLS
+
+        res = PanelOLS.from_formula("y ~ x1 + x2 + EntityEffects", panel_df).fit(
+            debiased=False
+        )
+        assert LinearmodelsExtractor().stat(res, "fvalue") == pytest.approx(
+            res.f_statistic.stat
+        )
+
+    @pytest.mark.parametrize("cov_type", ["robust", "clustered"])
+    def test_panel_chi_square_is_not_an_f(self, panel_df, cov_type):
+        from linearmodels import PanelOLS
+
+        from maketables import ETable
+
+        res = PanelOLS.from_formula("y ~ x1 + x2 + EntityEffects", panel_df).fit(
+            cov_type=cov_type, debiased=False
+        )
+        assert res.f_statistic_robust.dist_name == "chi2(2)"
+        e = LinearmodelsExtractor()
+        assert e.stat(res, "fvalue") is None
+        assert e.stat(res, "f_pvalue") is None
+
+        tex = ETable([res], model_stats=["fvalue", "f_pvalue"]).make("tex")
+        assert "F statistic & -" in tex
+        assert "F p-value & -" in tex
+
+    def test_iv_fvalue_uses_only_f_tests(self, linearmodels_iv2sls):
+        e = LinearmodelsExtractor()
+        assert linearmodels_iv2sls.f_statistic.dist_name.startswith("chi2(")
+        assert e.stat(linearmodels_iv2sls, "fvalue") is None
+        assert e.stat(linearmodels_iv2sls, "f_pvalue") is None
+        res = linearmodels_iv2sls.model.fit(debiased=True)
+        assert res.f_statistic.dist_name.startswith("F(")
+        assert e.stat(res, "fvalue") == pytest.approx(res.f_statistic.stat)
+        assert e.stat(res, "f_pvalue") == pytest.approx(res.f_statistic.pval)
 
     def test_rmse_branches(self):
         e = LinearmodelsExtractor()
