@@ -167,6 +167,22 @@ def test_follow_and_get_attr():
     assert ex._get_attr(wrapped, 3.14) is None  # unsupported spec
 
 
+def test_get_attr_skips_methods():
+    wrapped = types.SimpleNamespace(model=types.SimpleNamespace(deviance=len))
+    assert ex._get_attr(wrapped, "deviance") is None
+
+
+def test_get_attr_not_implemented_is_missing():
+    class Res:
+        model = types.SimpleNamespace(llf=1.0)
+
+        @property
+        def llf(self):
+            raise NotImplementedError
+
+    assert ex._get_attr(Res(), "llf") is None
+
+
 def test_pyfixest_types_present():
     assert len(ex._pyfixest_types()) == 3
     assert len(ex._linearmodels_types()) == 2
@@ -328,6 +344,19 @@ class TestStatsmodelsExtractor:
             statsmodels_logit.prsquared
         )
         assert e.stat(statsmodels_logit, "r2") is None
+
+    def test_rlm_unavailable_stats(self, simple_df):
+        import statsmodels.formula.api as smf
+
+        from maketables import ETable
+
+        m = smf.rlm("y ~ x", data=simple_df).fit()
+        e = StatsmodelsExtractor()
+        assert e.stat(m, "deviance") is None
+        assert e.stat(m, "ll") is None
+        assert {"deviance", "ll"}.isdisjoint(e.supported_stats(m))
+        tex = ETable(m, model_stats=["N", "deviance", "ll"]).make("tex")
+        assert "bound method" not in tex
 
     def test_n_fallback_when_not_integer(self):
         m = types.SimpleNamespace(nobs="many")
@@ -565,6 +594,41 @@ class TestLinearmodelsExtractor:
         assert e.depvar(linearmodels_pooledols) == "y"
         assert e.depvar(linearmodels_absorbingls) == "y"
         assert e.depvar(linearmodels_iv2sls) == "y"
+
+    @pytest.mark.parametrize("case", ["panel_series", "panel_frame", "iv_arrays"])
+    def test_depvar_without_formula(self, panel_df, case):
+        from linearmodels import PanelOLS, PooledOLS
+        from linearmodels.iv import IV2SLS
+
+        from maketables import ETable
+
+        panel = panel_df.rename(columns={"y": "wage"})
+        if case == "panel_series":
+            res = PanelOLS(
+                panel["wage"], panel[["x1", "x2"]], entity_effects=True
+            ).fit()
+        elif case == "panel_frame":
+            res = PooledOLS(panel[["wage"]], panel[["x1", "x2"]]).fit()
+        else:
+            df = panel.reset_index().assign(const=1.0)
+            res = IV2SLS(df["wage"], df[["const"]], df[["x1"]], df[["x2"]]).fit()
+        assert LinearmodelsExtractor().depvar(res) == "wage"
+        assert "wage" in ETable(res).make("tex")
+
+    def test_depvar_unnamed_series(self, panel_df):
+        from linearmodels import PanelOLS
+
+        y = pd.Series(panel_df["y"].to_numpy(), index=panel_df.index)
+        res = PanelOLS(y, panel_df[["x1"]]).fit()
+        # pandas gives an unnamed Series the integer column label 0
+        assert LinearmodelsExtractor().depvar(res) == "0"
+
+    def test_depvar_empty_formula_falls_through(self):
+        dep = types.SimpleNamespace(cols=["wage"])
+        m = types.SimpleNamespace(
+            model=types.SimpleNamespace(formula="", dependent=dep)
+        )
+        assert LinearmodelsExtractor().depvar(m) == "wage"
 
     def test_depvar_fallbacks(self):
         e = LinearmodelsExtractor()

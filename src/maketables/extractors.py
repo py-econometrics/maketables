@@ -617,6 +617,23 @@ def _follow(obj: Any, chain: list[str]) -> Any:
     return cur
 
 
+def _get_named_stat(model: Any, name: str) -> Any:
+    """Return ``model.<name>``, else ``model.model.<name>``, else None."""
+    for obj in (model, getattr(model, "model", None)):
+        try:
+            val = getattr(obj, name)
+        except AttributeError:
+            continue
+        except NotImplementedError:
+            # e.g. statsmodels RLMResults.llf: the result defines the
+            # statistic as unavailable.
+            return None
+        # Methods (e.g. RLM.deviance on the model) are not statistics.
+        if not callable(val):
+            return val
+    return None
+
+
 def _get_attr(model: Any, spec: Any) -> Any:
     """
     Resolve a STAT_MAP specification against a model object.
@@ -644,7 +661,7 @@ def _get_attr(model: Any, spec: Any) -> Any:
         _get_attr(model, lambda m: (m.resid_ss / m.nobs) ** 0.5)  # Returns RMSE
     """
     if isinstance(spec, str):
-        return getattr(model, spec, getattr(getattr(model, "model", None), spec, None))
+        return _get_named_stat(model, spec)
     if isinstance(spec, (list, tuple)):
         return _follow(model, list(spec))
     if callable(spec):
@@ -1089,15 +1106,16 @@ class LinearmodelsExtractor:
             ("model", "dependent", "name"),
             ("model", "dependent", "var_name"),
             ("model", "dependent", "pandas", "name"),
-            ("model", "dependent", "vars", 0),  # AbsorbingLS stores vars as list
         ]:
             val = _follow(model, cast("list[Any]", list(chain)))
-            if isinstance(val, str):
+            # IV models fitted without a formula have formula == ""
+            if isinstance(val, str) and val:
                 if chain[-1] == "formula" and "~" in val:
                     return val.split("~", 1)[0].strip()
                 return val
 
-        # For AbsorbingLS, try to get column name from dependent DataFrame
+        # Without a formula, take the column name from the dependent data:
+        # IVData (IV models, AbsorbingLS) has .cols, PanelData has .dataframe
         mdl = getattr(model, "model", None)
         if mdl is not None:
             dep = getattr(mdl, "dependent", None)
@@ -1106,9 +1124,9 @@ class LinearmodelsExtractor:
                     # dep.cols contains the column names
                     cols = dep.cols
                     if isinstance(cols, list) and len(cols) > 0:
-                        return cols[0]
+                        return str(cols[0])
                 elif hasattr(dep, "dataframe") and hasattr(dep.dataframe, "columns"):
-                    return dep.dataframe.columns[0]
+                    return str(dep.dataframe.columns[0])
 
         return "y"
 
