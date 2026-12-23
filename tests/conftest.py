@@ -14,7 +14,8 @@ def simple_df():
         {
             "x": np.random.randn(n),
             "y": np.random.randn(n),
-            "group": np.random.choice(["A", "B"], n),
+            # pyfixest 0.70 rejects object-dtype fixed effects.
+            "group": pd.Series(np.random.choice(["A", "B"], n), dtype="string"),
         }
     )
 

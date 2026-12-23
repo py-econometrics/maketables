@@ -150,6 +150,13 @@ class BTable(DTable):
             interaction[group_values.isna().any(axis=1)] = pd.NA
             pvalue_df[pvalue_group] = interaction
 
+        # pyfixest 0.70 rejects object-dtype fixed effects; pass them as strings.
+        object_fes = [fe for fe in fixed_effects or [] if pvalue_df[fe].dtype == object]
+        if object_fes:
+            if pvalue_df is df:
+                pvalue_df = df.copy()
+            pvalue_df[object_fes] = pvalue_df[object_fes].astype("string")
+
         pvals = pd.Series(index=self.df.index, dtype=str)
 
         fe_suffix = ""
