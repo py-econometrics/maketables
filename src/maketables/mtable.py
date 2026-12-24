@@ -51,6 +51,42 @@ def _tex_linebreaks(text: str) -> str:
     return re.sub(r"\n[ \t]*(?=\[)", r"\\\\{}", text).replace("\n", r"\\")
 
 
+def _tex_table_span(content: str, label: str) -> tuple[int, int] | None:
+    r"""Return the start and end of the table environment holding ``\label{label}``.
+
+    Comments are ignored. Returns None when the label is not in the document,
+    and raises ValueError when the table cannot be bounded unambiguously, so
+    that ``update_tex`` never replaces text outside the table.
+    """
+    # blank out comments, keeping offsets: "%" after an even number of
+    # backslashes starts a comment, "\%" is a literal percent sign
+    active = re.sub(
+        r"(?<!\\)((?:\\\\)*)(%[^\n]*)",
+        lambda m: m.group(1) + " " * len(m.group(2)),
+        content,
+    )
+    marker = f"\\label{{{label}}}"
+    positions = [m.start() for m in re.finditer(re.escape(marker), active)]
+    if not positions:
+        return None
+    if len(positions) > 1:
+        raise ValueError(f"{marker} appears {len(positions)} times in the file.")
+    spans, stack = [], []
+    for tag in re.finditer(r"\\(begin|end)\{(table\*?)\}", active):
+        if tag.group(1) == "begin":
+            stack.append(tag)
+        elif not stack or stack[-1].group(2) != tag.group(2):
+            raise ValueError(f"Unmatched {tag.group()} in the file.")
+        else:
+            spans.append((stack.pop().start(), tag.end()))
+    if stack:
+        raise ValueError(f"Unmatched {stack[-1].group()} in the file.")
+    enclosing = [(a, b) for a, b in spans if a < positions[0] < b]
+    if not enclosing:
+        raise ValueError(f"{marker} is not inside a table environment.")
+    return max(enclosing)  # the innermost table starts last
+
+
 class MTable:
     r"""
     A table creation class supporting multiple output formats.
@@ -872,23 +908,13 @@ class MTable:
             content = ""
 
         # Search for existing table with matching label
-        label_marker = f"\\label{{{label}}}"
         replaced = False
 
-        if content and label_marker in content:
-            label_pos = content.find(label_marker)
-            # Find the start of the table environment (search backwards for
-            # \begin{table})
-            table_start = content.rfind("\\begin{table", 0, label_pos)
-            if table_start != -1:
-                # Find the end of the table environment
-                table_end = content.find("\\end{table}", label_pos)
-                if table_end != -1:
-                    # Keep whatever follows \end{table} (possibly nothing).
-                    table_end += len("\\end{table}")
-                    # Replace the entire table environment
-                    content = content[:table_start] + new_table + content[table_end:]
-                    replaced = True
+        span = _tex_table_span(content, label)
+        if span is not None:
+            # Keep whatever surrounds the table (possibly nothing).
+            content = content[: span[0]] + new_table + content[span[1] :]
+            replaced = True
 
         if not replaced:
             # Insert before \end{document} if it exists, otherwise append
