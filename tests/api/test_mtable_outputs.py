@@ -394,6 +394,60 @@ def test_update_tex_replaces_table_in_place(tmp_path, prefix, suffix):
     assert f.read_text() == prefix + new.make(type="tex") + suffix
 
 
+def _tex_env(label, env="table"):
+    return f"\\begin{{{env}}}\n\\caption{{{label}}}\\label{{{label}}}\n\\end{{{env}}}"
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # a starred table: its end is \end{table*}, not the next \end{table}
+        ("", "\nKeep this prose.\n" + _tex_env("tab:other")),
+        # a commented-out label before the table
+        (_tex_env("tab:other") + "\nKeep this prose.\n% \\label{tab:mine}\n", ""),
+    ],
+    ids=["starred", "commented-label"],
+)
+def test_update_tex_replaces_only_the_labelled_table(tmp_path, before, after):
+    # GH 141
+    f = tmp_path / "doc.tex"
+    env = "table*" if not before else "table"
+    f.write_text(before + _tex_env("tab:mine", env) + after)
+    new = _table()
+    new.update_tex(str(f))
+    assert f.read_text() == before + new.make(type="tex") + after
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        (_tex_env("tab:mine") + "\n" + _tex_env("tab:mine"), "appears 2 times"),
+        ("See \\label{tab:mine}.\n" + _tex_env("tab:other"), "not inside a table"),
+        ("\\begin{table*}\\label{tab:mine}\n\\end{table}", "Unmatched"),
+        ("\\begin{table}\\label{tab:mine}\n", "Unmatched"),
+    ],
+    ids=["duplicate", "outside-table", "mismatched-end", "missing-end"],
+)
+def test_update_tex_refuses_an_ambiguous_table_and_keeps_the_file(
+    tmp_path, text, match
+):
+    f = tmp_path / "doc.tex"
+    f.write_text(text)
+    with pytest.raises(ValueError, match=match):
+        _table().update_tex(str(f))
+    assert f.read_text() == text
+
+
+def test_update_tex_ignores_a_label_in_a_comment_after_a_line_break(tmp_path):
+    # "\\%" is a line break followed by a comment; "\%" is a literal percent sign
+    f = tmp_path / "doc.tex"
+    text = "50\\% of rows\\\\% \\label{tab:mine}\n"
+    f.write_text(text)
+    _table().update_tex(str(f))
+    assert f.read_text().startswith(text)
+    assert f.read_text().count("\\label{tab:mine}") == 2
+
+
 def test_update_tex_after_save(tmp_path):
     f = tmp_path / "doc.tex"
     _table(caption="Old").save("tex", str(f), show=False)
