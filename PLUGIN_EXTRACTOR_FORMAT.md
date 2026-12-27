@@ -86,6 +86,11 @@ back to the default shown.
 Labels passed by the user to `ETable` (`labels=`, `model_stats_labels=`) always
 take precedence over labels from the model.
 
+`ETable` aligns coefficients by name and shares variable labels across models.
+When inferring labels, `ETable` warns if models disagree on a variable's
+label and keeps the first non-empty one. Use distinct names in the coefficient
+table index for different quantities that need separate rows.
+
 ### `__maketables_coef_table__`
 
 - **Index:** coefficient names (`str`). These are the row labels; users can
