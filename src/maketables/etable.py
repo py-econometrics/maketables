@@ -96,8 +96,9 @@ class ETable(MTable):
         Variable labels for relabeling dependent vars, regressors, and (if not
         provided in felabels) fixed effects. If None, labels are collected from
         each model's source DataFrame via the extractor (e.g., PyFixest: model._data;
-        Statsmodels: result.model.data.frame), merged across models (first seen wins),
-        and any missing entries are filled from MTable.DEFAULT_LABELS.
+        Statsmodels: result.model.data.frame). If models give a variable different
+        labels, ETable warns and uses the first non-empty label for all models.
+        Missing entries are filled from MTable.DEFAULT_LABELS.
     cat_template : str, optional
         Template to relabel categorical terms, using placeholders
         '{variable}' and '{value}'. Default ETable.DEFAULT_CAT_TEMPLATE
@@ -524,6 +525,7 @@ class ETable(MTable):
         entries are filled from MTable.DEFAULT_LABELS.
         """
         merged: dict[str, str] = {}
+        conflicts: set[str] = set()
         for m in models:
             try:
                 extractor = self._get_extractor(m)
@@ -536,8 +538,20 @@ class ETable(MTable):
                 model_labels = None
             if isinstance(model_labels, dict):
                 for k, v in model_labels.items():
-                    if v and (k not in merged):
+                    if not v:
+                        continue
+                    if k not in merged:
                         merged[k] = v
+                    elif merged[k] != v:
+                        conflicts.add(k)
+        if conflicts:
+            names = ", ".join(sorted(map(repr, conflicts)))
+            warnings.warn(
+                f"Conflicting variable labels for {names}. ETable uses the first "
+                "non-empty label for each name. Pass labels= to override.",
+                UserWarning,
+                stacklevel=3,
+            )
         # Fill remaining with global defaults
         try:
             for k, v in getattr(MTable, "DEFAULT_LABELS", {}).items():

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from maketables import ETable
 from maketables import extractors as ex
 from maketables.extractors import (
     LinearmodelsExtractor,
@@ -219,6 +220,27 @@ def _plugin(**attrs):
 
 
 class TestPluginExtractor:
+    def test_conflicting_var_labels_warn_once_and_keep_first(self):
+        df = pd.DataFrame({"b": [1.0], "se": [0.1], "p": [0.3]}, index=["d"])
+        ate = _plugin(coef_table=df, var_labels={"d": "d (ATE)"})
+        pq = _plugin(coef_table=df.assign(b=2.0), var_labels={"d": "d (PQ)"})
+        msg = "Conflicting variable labels for 'd'"
+        with pytest.warns(UserWarning, match=msg) as seen:
+            table = ETable([ate, pq, pq])
+        assert len(seen) == 1
+        assert table.df.loc["coef"].index.tolist() == ["d (ATE)"]
+
+    @pytest.mark.filterwarnings("error::UserWarning")
+    def test_matching_empty_and_overridden_var_labels_do_not_warn(self):
+        df = pd.DataFrame({"b": [1.0], "se": [0.1], "p": [0.3]}, index=["d"])
+        first = _plugin(coef_table=df, var_labels={"d": "Treatment"})
+        empty = _plugin(coef_table=df, var_labels={"d": ""})
+        other = _plugin(coef_table=df, var_labels={"d": "Other"})
+        table = ETable([empty, first, first, empty])
+        assert table.df.loc["coef"].index.tolist() == ["Treatment"]
+        table = ETable([first, other], labels={"d": "Shared"})
+        assert table.df.loc["coef"].index.tolist() == ["Shared"]
+
     def test_coef_table_sets_index_name_without_mutating(self):
         df = pd.DataFrame({"b": [1.0], "se": [0.1], "p": [0.5]}, index=["x"])
         m = _plugin(coef_table=df)
